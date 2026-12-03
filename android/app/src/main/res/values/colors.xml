@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Blu dell'emblema W4U (sfondo dell'icona adattiva). -->
+    <color name="ic_launcher_background">#004A95</color>
+</resources>

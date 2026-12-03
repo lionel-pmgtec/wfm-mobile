@@ -57,7 +57,8 @@ class _WfmAppState extends ConsumerState<WfmApp> {
     final settings = ref.watch(settingsProvider);
 
     return MaterialApp.router(
-      title: 'SAP Work Manager — WFM Mobile',
+      //title: 'SAP Work Manager — WFM for Utilities',
+      title: 'WFM for Utilities',
       debugShowCheckedModeBanner: false,
       theme: buildAppTheme(iconScale: settings.iconScale),
       darkTheme: buildAppTheme(iconScale: settings.iconScale),
@@ -76,8 +77,7 @@ class _WfmAppState extends ConsumerState<WfmApp> {
       },
     );
   }
-}
-
+} 
 class _BackendStatusNotifier extends ConsumerStatefulWidget {
   final Widget child;
   const _BackendStatusNotifier({required this.child});
@@ -97,7 +97,7 @@ class _BackendStatusNotifierState
       final status = ref.read(backendStatusProvider);
       ScaffoldMessenger.of(context).showSnackBar(SnackBar(
         content: Text(status),
-        backgroundColor: status.contains('HTTP 200 OK')
+        backgroundColor: ref.read(backendConnessoProvider)
             ? Colors.green.shade700
             : Colors.red.shade700,
         duration: const Duration(seconds: 5),
@@ -126,7 +126,7 @@ class _PermissionRequestWrapperState extends State<_PermissionRequestWrapper> {
     super.initState();
     WidgetsBinding.instance.addPostFrameCallback((_) {
       PushNotificationService.instance.requestPermission();
-      // Richiesta non bloccante: serve a Play/Stop OdL, foto geotag, mappa.
+      // Richiesta non bloccante: serve a Play/Stop OdL, foto geotag, mappa
       GeolocationService.instance.ensurePermission();
     });
   }
@@ -134,3 +134,5 @@ class _PermissionRequestWrapperState extends State<_PermissionRequestWrapper> {
   @override
   Widget build(BuildContext context) => widget.child;
 }
+
+

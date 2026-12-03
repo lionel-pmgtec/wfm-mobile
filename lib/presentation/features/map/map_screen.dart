@@ -203,7 +203,7 @@ class _MapScreenState extends ConsumerState<MapScreen> {
         _rete = const [];
         _erroreRete = e is ReteNonAccessibile
             ? e.messaggio
-            : 'Rete Viva Servizi non raggiungibile.';
+            : 'Rete idrica non raggiungibile.';
         _caricamentoRete = false;
       });
     }
@@ -308,11 +308,11 @@ class _MapScreenState extends ConsumerState<MapScreen> {
   /// Porta la mappa sulla rete Viva (centro dei suoi contatori), altrimenti
   /// sul primo intervento, abbastanza vicino da vederla.
   void _vaiAllaRete(ReteViva rete, List<MapPoint> interventi) {
-    if (!rete.isEmpty && rete.contatori.isNotEmpty) {
-      final n = rete.contatori.length;
-      final lat = rete.contatori.fold<double>(0, (s, c) => s + c.lat) / n;
-      final lng = rete.contatori.fold<double>(0, (s, c) => s + c.lng) / n;
-      _vai(LatLng(lat, lng), zoom: 17);
+    // La rete copre più zone: si va su quella più vicina a dove si sta
+    // guardando (il baricentro di tutte cadrebbe in mezzo, dove non c'è nulla).
+    final vicino = rete.contatorePiuVicino(_mapController.camera.center);
+    if (vicino != null) {
+      _vai(LatLng(vicino.lat, vicino.lng), zoom: 17);
     } else if (interventi.isNotEmpty) {
       _vai(LatLng(interventi.first.latitude, interventi.first.longitude));
     }
@@ -809,6 +809,11 @@ class _MapScreenState extends ConsumerState<MapScreen> {
                 colore: SimboloContatore.colore,
                 titolo: _contatoreSel!.matricola,
                 righe: [
+                  (
+                    'Coordinate GPS',
+                    '${_contatoreSel!.latitude.toStringAsFixed(6)}, '
+                        '${_contatoreSel!.longitude.toStringAsFixed(6)}'
+                  ),
                   if (_contatoreSel!.marca.isNotEmpty)
                     ('Marca', _contatoreSel!.marca),
                   if (_contatoreSel!.calibro.isNotEmpty)
@@ -850,7 +855,7 @@ class _MapScreenState extends ConsumerState<MapScreen> {
                         'Nessun indirizzo in questo punto',
                 righe: [
                   (
-                    'Coordinate',
+                    'Coordinate GPS',
                     '${_puntoScelto!.latitude.toStringAsFixed(6)}, '
                         '${_puntoScelto!.longitude.toStringAsFixed(6)}'
                   ),
@@ -1381,7 +1386,7 @@ class _Legenda extends StatelessWidget {
                     width: 14, height: 14, child: SimboloContatore()),
                 testo: 'Contatore di un intervento'),
             const Divider(height: 14),
-            const Text('RETE VIVA SERVIZI',
+            const Text('RETE IDRICA',
                 style: TextStyle(
                     fontSize: 11,
                     fontWeight: FontWeight.w700,
@@ -1638,7 +1643,7 @@ class _SceltaFondoState extends State<_SceltaFondo> {
                   width: 22,
                   height: 22,
                   child: PuntoRete(strato: StratoRete.misuratori)),
-              title: const Text('Rete idrica Viva Servizi'),
+              title: const Text('Rete idrica'),
               subtitle: const Text(
                   'Condotte, allacci, contatori e riduttori, da vicino'),
               value: _reteViva,
@@ -1664,7 +1669,7 @@ class _SceltaFondoState extends State<_SceltaFondo> {
             // mostrare (né interruttori spenti né spiegazioni).
             if (widget.reteAttiva) ...[
               const SizedBox(height: 20),
-              const Text('Rete Viva Servizi',
+              const Text('Livelli di rete',
                   style: AppTextStyles.headingSmall),
               const SizedBox(height: 4),
               const Text('Livelli ArcGIS della rete, visibili da vicino',
@@ -1831,6 +1836,9 @@ class _ElementoReteCardState extends ConsumerState<ElementoReteCard> {
 
   String _valore(Object? v) => '${v ?? ''}'.trim();
 
+  static String _coordinate(double lat, double lng) =>
+      '${lat.toStringAsFixed(6)}, ${lng.toStringAsFixed(6)}';
+
   @override
   Widget build(BuildContext context) {
     final e = widget.elemento;
@@ -1840,8 +1848,10 @@ class _ElementoReteCardState extends ConsumerState<ElementoReteCard> {
     return SchedaRete(
       etichetta: e.strato.label.toUpperCase(),
       colore: PuntoRete.colore(e.strato),
-      titolo: titolo.isEmpty ? 'Rete Viva Servizi' : titolo,
+      titolo: titolo.isEmpty ? 'Rete idrica' : titolo,
       righe: [
+        // In testa: la lista scorre e in fondo non si vedrebbe.
+        ('Coordinate GPS', _coordinate(e.lat, e.lng)),
         for (final a in e.attributi.entries)
           if (!_nascosti.contains(a.key.toLowerCase()) &&
               _valore(a.value).isNotEmpty)

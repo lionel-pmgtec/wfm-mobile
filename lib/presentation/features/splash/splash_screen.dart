@@ -1,5 +1,5 @@
 // Schermata di avvio (splash): mostrata per ~6 secondi prima del login.
-// Stesso linguaggio grafico della pagina di accesso (gradiente + logo VIVA),
+// Stesso linguaggio grafico della pagina di accesso (gradiente + logo W4U),
 // con una barra di avanzamento. Alla fine instrada verso il login (o la home
 // se la sessione è già attiva); il redirect del router corregge comunque.
 
@@ -13,6 +13,7 @@ import 'package:go_router/go_router.dart';
 import '../../../core/router/app_routes.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../providers/core_providers.dart';
+import '../../widgets/app_logo.dart';
 
 /// Durata dello splash prima di aprire il login.
 const Duration kSplashDuration = Duration(seconds: 2);
@@ -100,8 +101,10 @@ class _SplashScreenState extends ConsumerState<SplashScreen>
                             ),
                           ),
                         ),
-                        Image.asset('assets/images/logo.png',
-                            height: 160, fit: BoxFit.contain),
+                        const Padding(
+                          padding: EdgeInsets.symmetric(horizontal: 24),
+                          child: AppLogoCard(width: 260),
+                        ),
                       ],
                     ),
                   ),

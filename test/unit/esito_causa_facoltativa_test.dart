@@ -43,8 +43,12 @@ void main() {
     await t.pumpWidget(ProviderScope(
       overrides: [
         esitoRepositoryProvider.overrideWithValue(repo),
-        workOrderDetailProvider('5001').overrideWith(
-            (ref) async => const WorkOrder(externalCode: '5001', woType: 'ZA02')),
+        // In esecuzione: l'esito si invia solo su un lavoro avviato.
+        workOrderDetailProvider('5001').overrideWith((ref) async =>
+            const WorkOrder(
+                externalCode: '5001',
+                woType: 'ZA02',
+                status: WorkOrderStatus.inEsecuzione)),
         causeCodesProvider.overrideWith((ref) async => const [CodeLabel('C01', 'Usura')]),
         solutionCodesProvider
             .overrideWith((ref) async => const [CodeLabel('S01', 'Sostituzione')]),

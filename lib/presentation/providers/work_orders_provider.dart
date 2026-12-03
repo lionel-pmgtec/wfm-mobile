@@ -7,6 +7,7 @@ import '../../domain/entities/entities.dart';
 import '../../domain/repositories/work_order_repository.dart';
 import 'connectivity_provider.dart';
 import 'core_providers.dart';
+import 'assegnazione_differita_provider.dart';
 import 'avvisi_provider.dart';
 import 'creation_provider.dart';
 import 'odl_extension_provider.dart';
@@ -90,6 +91,13 @@ final workOrdersByStatusProvider =
 final prontoInterventoWorkOrdersProvider =
     FutureProvider<List<WorkOrder>>((ref) async {
   ref.watch(connectivityStatusProvider);
+  // Si aggiorna insieme all'elenco degli OdL: senza questo il banner della Home
+  // restava com'era quando un OdL spariva (tolto dal cruscotto, eliminato,
+  // cache cancellata), perché chi rinfresca l'elenco non rinfrescava lui.
+  // Il valore non serve: l'elenco è filtrato dalla ricerca, il banner no.
+  try {
+    await ref.watch(workOrdersProvider.future);
+  } catch (_) {/* elenco non disponibile: si prova comunque col repository */}
   final repo = ref.watch(workOrderRepositoryProvider);
   final result = await repo.getWorkOrders();
   final all = switch (result) {
@@ -357,6 +365,8 @@ class WorkOrderActions {
         return const Err(ValidationFailure('OdL non trovato sul tablet.'));
       }
       final perMe = technicianCid == current.cidAssegnato;
+      // Scelto a chi darlo: non è più "da assegnare", parte con la sincronizzazione.
+      await ref.read(daAssegnareProvider.notifier).assegnato(code);
       await store.saveWorkOrder(
           current.copyWith(assegnaA: perMe ? '' : technicianCid));
       ref.invalidate(createdWorkOrdersProvider);

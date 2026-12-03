@@ -33,6 +33,14 @@ class ArrivalStore {
     _box = null;
   }
 
+  /// «Cancella cache»: dimentica tutto quanto salvato (memoria e disco).
+  static Future<void> svuota() async {
+    _mem.clear();
+    try {
+      await _box?.clear();
+    } catch (_) {/* resta svuotato in memoria */}
+  }
+
   static String _k(String kind, String code) => '$kind:$code';
 
   /// Ora di arrivo sul tablet; null se non nota (oggetto già presente al primo

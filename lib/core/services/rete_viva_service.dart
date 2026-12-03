@@ -1,10 +1,11 @@
-// Rete Viva Servizi della mappa (zona Ancona 60128): condotte, allacci,
-// contatori e riduttori di pressione.
+// Rete Viva Servizi della mappa: condotte, allacci, contatori e riduttori di
+// pressione, una zona per file.
 //
-// Il file assets/rete_viva/rete_viva_ancona.geojson è prodotto da
+// I file assets/rete_viva/rete_viva_<zona>.geojson sono prodotti da
 // tools/rete_viva/genera_rete_viva.py: vie ed edifici da OpenStreetMap,
 // indirizzi da OSM o dalla geocodifica inversa Esri. Ogni contatore ha un
 // indirizzo reale (via, civico, CAP, comune) su cui creare OdL e avvisi.
+// È una ricostruzione sulle strade reali, non il tracciato delle tubazioni.
 
 import 'dart:convert';
 import 'dart:math' as math;
@@ -57,6 +58,29 @@ class ReteViva {
   static const vuota = ReteViva();
 
   bool get isEmpty => condotte.isEmpty && contatori.isEmpty;
+
+  /// Più zone in una rete sola (la mappa le disegna tutte).
+  factory ReteViva.unione(Iterable<ReteViva> zone) => ReteViva(
+        condotte: [for (final z in zone) ...z.condotte],
+        allacci: [for (final z in zone) ...z.allacci],
+        contatori: [for (final z in zone) ...z.contatori],
+        riduttori: [for (final z in zone) ...z.riduttori],
+      );
+
+  /// Il contatore più vicino a [p]: è la zona di rete su cui portare la mappa.
+  ElementoRete? contatorePiuVicino(LatLng p) {
+    const distanza = Distance();
+    ElementoRete? migliore;
+    var minimo = double.infinity;
+    for (final c in contatori) {
+      final d = distanza.as(LengthUnit.Meter, p, LatLng(c.lat, c.lng));
+      if (d < minimo) {
+        minimo = d;
+        migliore = c;
+      }
+    }
+    return migliore;
+  }
 
   /// Legge il GeoJSON della rete.
   factory ReteViva.daGeoJson(String testo) {
@@ -162,8 +186,27 @@ class ReteViva {
 }
 
 class ReteVivaService {
-  static const asset = 'assets/rete_viva/rete_viva_ancona.geojson';
+  static const cartella = 'assets/rete_viva/';
 
-  Future<ReteViva> carica() async =>
-      ReteViva.daGeoJson(await rootBundle.loadString(asset));
+  /// La prima zona generata (Ancona 60128).
+  static const asset = '${cartella}rete_viva_ancona.geojson';
+
+  /// Tutte le zone presenti nella cartella: per coprire un posto nuovo basta
+  /// generarne il file, senza toccare l'app. Una zona illeggibile non toglie
+  /// le altre.
+  Future<ReteViva> carica() async {
+    final manifesto = await AssetManifest.loadFromAssetBundle(rootBundle);
+    final file = manifesto
+        .listAssets()
+        .where((a) => a.startsWith(cartella) && a.endsWith('.geojson'))
+        .toList()
+      ..sort();
+    final zone = <ReteViva>[];
+    for (final f in file) {
+      try {
+        zone.add(ReteViva.daGeoJson(await rootBundle.loadString(f)));
+      } catch (_) {/* zona scartata */}
+    }
+    return ReteViva.unione(zone);
+  }
 }

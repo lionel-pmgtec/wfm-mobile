@@ -1,14 +1,7 @@
 // Livelli della rete idrica Viva Servizi su ArcGIS (contatori, riduttori…).
 //
 // Il servizio è quello della mappa "VIVA SERVIZI_Ambito Intervento"
-// (ArcGIS Online, pubblica), i cui livelli però sono protetti: senza token
-// rispondono 499 "Token Required". Il token NON sta nel codice: si passa in
-// compilazione, come l'URL del backend:
-//
-//   flutter run --dart-define=ARCGIS_TOKEN=<token>
-//
-// Senza token i livelli restano visibili nelle impostazioni della mappa ma
-// spenti, e non si mostra nessun punto (niente dati inventati).
+// (ArcGIS Online, pubblica) di cui abbiama usato una parte preso sul site per effettuare la demo.
 
 class ReteArcgisConfig {
   ReteArcgisConfig._();
@@ -25,7 +18,7 @@ class ReteArcgisConfig {
   static bool get attivo => token.isNotEmpty;
 
   /// Sotto questo zoom la rete non si carica: sarebbero troppi punti.
-  static const double zoomMinimo = 16;
+  static const double zoomMinimo = 13;
 }
 
 /// Livelli della rete che la mappa sa mostrare. `layerId` = numero del livello

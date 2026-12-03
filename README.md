@@ -203,7 +203,7 @@ Regole che l'app applica ai dati del backend, da conoscere per modificare o diag
 
 | File / strumento | Scopo |
 |---|---|
-| `assets/rete_viva/rete_viva_ancona.geojson` | Rete idrica disegnata sulla mappa. Rigenerabile con `python tools/rete_viva/genera_rete_viva.py` (vie ed edifici da OpenStreetMap, indirizzi da OSM/Esri; per un'altra zona cambiare `BBOX`). Dati © OpenStreetMap contributors (ODbL). |
+| `assets/rete_viva/rete_viva_<zona>.geojson` | Rete idrica disegnata sulla mappa, una zona per file (oggi `ancona` e `agugliano`); l'app carica tutti i file della cartella. Per coprire un posto nuovo: aggiungere la zona a `ZONE` in `tools/rete_viva/genera_rete_viva.py` e lanciare `python tools/rete_viva/genera_rete_viva.py <zona>` (vie ed edifici da OpenStreetMap, indirizzi da OSM/Esri). Dati © OpenStreetMap contributors (ODbL). |
 | `assets/anagrafica/giacenze_magazzini.json` | Giacenze dei materiali per magazzino, **solo finché il backend non manda `stockPerMagazzino`**. Generato da `anagrafiche.json` con `python tools/anagrafica/genera_giacenze.py`: nel magazzino predefinito resta lo stock vero, negli altri il 70% e il 40%. |
 | `assets/backend_servers.json` | Candidati per la scoperta del backend. |
 
@@ -237,6 +237,11 @@ alla schermata attuale e falliscono; non dipendono dalle funzionalità sopra des
   numero reale; non è un errore.
 - **Eliminazioni locali**: un oggetto eliminato non torna sul tablet finché non si cancellano
   i dati dell'app; non esiste una schermata per ripristinarlo.
+- **Assegna più tardi**: il backend assegna sempre l'oggetto a chi lo invia, quindi un OdL/avviso
+  "senza assegnatario" non esiste lato server. Scegliendo «Assegna più tardi» in creazione,
+  l'oggetto resta **sul tablet**, marcato «DA ASSEGNARE», non viene inviato e non si può avviare;
+  dal Centro sincronizzazione («Assegna e sincronizza») si sceglie a sé o a un collega: parte e,
+  per il collega, viene poi passato con la riassegnazione. «Sincronizza tutto» lo salta.
 - **Voce di lettura**: Android non indica se una voce è maschile o femminile; l'elenco
   dipende dalle voci installate sul tablet.
 - **Push FCM** non attive: aggiornamento via SSE e polling.

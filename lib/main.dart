@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart' show kDebugMode;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -9,6 +10,7 @@ import 'core/config/backend_discovery.dart';
 import 'core/services/background_sync_service.dart';
 import 'core/services/fcm_service.dart';
 import 'core/services/arrival_store.dart';
+import 'core/services/assegnazione_differita_store.dart';
 import 'core/services/avvisi_rimossi_store.dart';
 import 'core/services/odl_rimossi_store.dart';
 import 'core/services/impostazioni_store.dart';
@@ -25,9 +27,16 @@ Future<void> main() async {
   final appConfig = backend.baseUrl == null
       ? AppConfig.dev
       : AppConfig.dev.withMiddlewareBaseUrl(backend.baseUrl!);
+  // Messaggio per l'operatore: niente indirizzi né codici HTTP, che non gli
+  // dicono nulla. L'indirizzo resta nei log per chi installa l'app.
   final backendStatus = backend.baseUrl == null
-      ? 'Backend non raggiungibile: verifica la rete e assets/backend_servers.json'
-      : 'Backend ${backend.baseUrl} — HTTP ${backend.statusCode} OK';
+      ? 'Nessun collegamento al server: controlla la rete Wi-Fi'
+      : 'Collegato al server';
+  if (kDebugMode) {
+    // ignore: avoid_print
+    print('[backend] ${backend.baseUrl ?? "nessun server raggiungibile"} '
+        '(HTTP ${backend.statusCode ?? "-"})');
+  }
 
   // Localizzazione date (it_IT) usata da intl/Fmt.
   await initializeDateFormatting('it_IT', null);
@@ -67,6 +76,7 @@ Future<void> main() async {
   await AvvisiRimossiStore.open();
   await OdlRimossiStore.open();
   await StockImpegnatoStore.open();
+  await AssegnazioneDifferitaStore.open();
 
   // ProviderScope: radice dell'iniezione delle dipendenze (Riverpod).
   runApp(ProviderScope(
@@ -74,6 +84,7 @@ Future<void> main() async {
       localDataSourceProvider.overrideWithValue(localData),
       appConfigProvider.overrideWithValue(appConfig),
       backendStatusProvider.overrideWithValue(backendStatus),
+      backendConnessoProvider.overrideWithValue(backend.baseUrl != null),
     ],
     child: const WfmApp(),
   ));

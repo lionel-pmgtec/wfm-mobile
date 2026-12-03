@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart';
 import 'package:dio/dio.dart';
 
 import '../../core/error/failures.dart';
@@ -38,7 +39,12 @@ class AuthRepositoryImpl implements AuthRepository {
   @override
   Future<void> logout() async {
     try {
-      await remote.logout();
+      // Il logout sul server è solo una cortesia: se il server non risponde
+      // (rete assente, sessione scaduta) l'uscita dal tablet deve riuscire
+      // lo stesso, senza far attendere l'operatore.
+      await remote.logout().timeout(const Duration(seconds: 4));
+    } catch (e) {
+      debugPrint('[logout] server non raggiunto: $e');
     } finally {
       _user = null;
       _token = null;

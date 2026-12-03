@@ -11,6 +11,7 @@ import '../../../../core/theme/app_theme.dart';
 import '../../../../core/widgets/widgets.dart';
 import '../../../../domain/entities/entities.dart';
 import '../../../providers/anagrafica_provider.dart';
+import '../../../providers/assegnazione_differita_provider.dart';
 import '../../../providers/auth_provider.dart';
 import '../../../providers/avviso_extension_provider.dart';
 import '../../../providers/avvisi_provider.dart';
@@ -378,7 +379,13 @@ class _GeneraOrdineScreenState extends ConsumerState<GeneraOrdineScreen> {
         if (_noteCtrl.text.isNotEmpty)
           FieldRow(label: 'Note', value: _noteCtrl.text, fullWidth: true),
         if (_assegnaA != null)
-          FieldRow(label: 'Da passare a (all\'invio)', value: _assegnaA!),
+          FieldRow(
+              label: _assegnaA == kAssegnaPiuTardi
+                  ? 'Assegnazione'
+                  : 'Da passare a (all\'invio)',
+              value: _assegnaA == kAssegnaPiuTardi
+                  ? 'Da assegnare più tardi'
+                  : _assegnaA!),
         const SizedBox(height: 16),
         Container(
           padding: const EdgeInsets.all(12),
@@ -484,11 +491,13 @@ class _GeneraOrdineScreenState extends ConsumerState<GeneraOrdineScreen> {
       sedeTecnica: (a.sedeTecnica as String?) ?? '',
       notes: note,
       cidAssegnato: cid,
-      assegnaA: _assegnaA,
+      assegnaA: _assegnaA == kAssegnaPiuTardi ? null : _assegnaA,
       createdAt: now,
       localStatus: LocalSyncStatus.pendingUpload,
     );
     await ref.read(creationControllerProvider).addWorkOrder(order);
+    final piuTardi = _assegnaA == kAssegnaPiuTardi;
+    if (piuTardi) await ref.read(daAssegnareProvider.notifier).segna(code);
     // Traccia il legame avviso -> OdL in locale (persistente): il backend non
     // espone ancora la generazione, così la casella "ODL Generato" si spunta e
     // l'avviso non ricompare più tra i Pronto Intervento da prendere in carico.
@@ -498,13 +507,20 @@ class _GeneraOrdineScreenState extends ConsumerState<GeneraOrdineScreen> {
     if (!mounted) return;
 
     // Conferma con invio proposto subito, senza tornare alla Home.
-    await showCreatedSyncDialog(
-      context,
-      ref,
-      title: 'Ordine generato',
-      message: 'L\'ordine creato dall\'avviso ${widget.numero} è salvato sul '
-          'tablet. Vuoi inviarlo subito al cruscotto?',
-    );
+    if (piuTardi) {
+      showSapToast(
+          context,
+          'Ordine salvato sul tablet: da assegnare. Lo assegni dopo, da '
+          '«Da sincronizzare» o dal dettaglio.');
+    } else {
+      await showCreatedSyncDialog(
+        context,
+        ref,
+        title: 'Ordine generato',
+        message: 'L\'ordine creato dall\'avviso ${widget.numero} è salvato sul '
+            'tablet. Vuoi inviarlo subito al cruscotto?',
+      );
+    }
     if (!mounted) return;
     context.pushReplacement(AppRoutes.workOrderDetailPath(code));
   }

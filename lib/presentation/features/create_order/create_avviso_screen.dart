@@ -14,9 +14,12 @@ import '../../../core/theme/app_theme.dart';
 import '../../../core/utils/validators.dart';
 import '../../../core/widgets/widgets.dart';
 import '../../../domain/entities/entities.dart';
+import '../../../core/services/assegnazione_differita_store.dart';
 import '../../providers/anagrafica_provider.dart';
+import '../../providers/assegnazione_differita_provider.dart';
 import '../../providers/auth_provider.dart';
 import '../../providers/creation_provider.dart';
+import '../../widgets/assegnatario_field.dart';
 import '../../widgets/sync_widgets.dart';
 
 /// Tipi avviso della demo, con l'etichetta del backend (`tipiOrdine.ts`:
@@ -66,6 +69,9 @@ class _CreateAvvisoScreenState extends ConsumerState<CreateAvvisoScreen> {
   final _telefonoCtrl = TextEditingController();
   final _noteCtrl = TextEditingController();
   bool _saving = false;
+
+  /// Collega scelto; null = a chi crea; [kAssegnaPiuTardi] = più tardi.
+  String? _assegnaA;
 
   @override
   void initState() {
@@ -138,17 +144,33 @@ class _CreateAvvisoScreenState extends ConsumerState<CreateAvvisoScreen> {
       localStatus: LocalSyncStatus.pendingUpload,
     );
     await ref.read(creationControllerProvider).addAvviso(avviso);
+    final piuTardi = _assegnaA == kAssegnaPiuTardi;
+    if (piuTardi) {
+      await ref
+          .read(daAssegnareProvider.notifier)
+          .segna(avviso.numeroAvviso);
+    } else if (_assegnaA != null) {
+      await AssegnazioneDifferitaStore.impostaCollega(
+          avviso.numeroAvviso, _assegnaA);
+    }
     if (!mounted) return;
     setState(() => _saving = false);
 
     // Conferma con invio proposto subito, senza tornare alla Home.
-    await showCreatedSyncDialog(
-      context,
-      ref,
-      title: 'Avviso creato',
-      message: 'L\'avviso è salvato sul tablet. '
-          'Vuoi inviarlo subito al cruscotto?',
-    );
+    if (piuTardi) {
+      showSapToast(
+          context,
+          'Avviso salvato sul tablet: da assegnare. Lo assegni dopo, da '
+          '«Da sincronizzare».');
+    } else {
+      await showCreatedSyncDialog(
+        context,
+        ref,
+        title: 'Avviso creato',
+        message: 'L\'avviso è salvato sul tablet. '
+            'Vuoi inviarlo subito al cruscotto?',
+      );
+    }
     if (!mounted) return;
     // Come per gli OdL: dopo la creazione si torna alla LISTA degli avvisi,
     // non al dettaglio. Il tasto Indietro non riporta più nel wizard.
@@ -281,6 +303,15 @@ class _CreateAvvisoScreenState extends ConsumerState<CreateAvvisoScreen> {
                     hint: '3401234567',
                     keyboardType: TextInputType.phone),
               ]),
+            ),
+            const SizedBox(height: 12),
+            _SectionCard(
+              title: 'Assegnazione',
+              icon: Icons.assignment_ind_outlined,
+              child: AssegnatarioField(
+                value: _assegnaA,
+                onChanged: (cid) => setState(() => _assegnaA = cid),
+              ),
             ),
             const SizedBox(height: 12),
             _SectionCard(

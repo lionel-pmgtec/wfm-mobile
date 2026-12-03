@@ -15,4 +15,8 @@ abstract interface class NotificationRepository {
 
   /// Eliminazione di un avviso.
   Future<Result<void>> deleteAvviso(String numeroAvviso);
+
+  /// Passa l'avviso a un collega. Il backend assegna sempre a chi crea: se in
+  /// creazione è stato scelto un collega, glielo si passa dopo l'invio.
+  Future<Result<void>> reassign(String numeroAvviso, String technicianCid);
 }

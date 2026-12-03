@@ -185,6 +185,12 @@ class HttpRemoteDataSource implements WfmRemoteDataSource {
   }
 
   @override
+  Future<void> reassignAvviso(String numero, String technicianCid) async {
+    await _dio.post('$_avvisi/$numero/reassign',
+        data: {'technicianCID': technicianCid});
+  }
+
+  @override
   Future<String> submitEsito(Esito esito) async {
     // -> submitEsito
     final r = await _dio.post(_esiti, data: esitoToJson(esito));

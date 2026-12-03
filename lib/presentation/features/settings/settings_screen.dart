@@ -6,7 +6,10 @@ import 'package:go_router/go_router.dart';
 
 import '../../../core/constants/app_constants.dart';
 import '../../../core/router/app_routes.dart';
+import '../../../core/services/arrival_store.dart';
+import '../../../core/services/avvisi_rimossi_store.dart';
 import '../../../core/services/excel_export_service.dart';
+import '../../../core/services/odl_rimossi_store.dart';
 import '../../../core/services/lettura_vocale_service.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../core/utils/formatters.dart';
@@ -14,6 +17,9 @@ import '../../../core/widgets/widgets.dart';
 import '../../../domain/entities/entities.dart';
 import '../../../domain/repositories/work_order_repository.dart';
 import '../../providers/auth_provider.dart';
+import '../../providers/avvisi_provider.dart';
+import '../../providers/sync_provider.dart';
+import '../../providers/work_orders_provider.dart';
 import '../../providers/connectivity_provider.dart';
 import '../../providers/core_providers.dart';
 import '../../providers/settings_provider.dart';
@@ -148,7 +154,7 @@ class SettingsScreen extends ConsumerWidget {
           ),
           const SizedBox(height: 16),
           OutlinedButton.icon(
-            onPressed: () => showSapToast(context, 'Cache locale cancellata'),
+            onPressed: () => _cancellaCache(context, ref),
             icon: const Icon(Icons.delete_sweep_outlined),
             label: const Text('Cancella cache'),
           ),
@@ -166,6 +172,42 @@ class SettingsScreen extends ConsumerWidget {
         ],
       ),
     );
+  }
+
+  /// Svuota quanto il tablet ricorda dei dati scaricati: elenchi, «nuovo»,
+  /// avvisi e OdL tolti. Restano gli oggetti creati e non ancora inviati, la
+  /// coda di sincronizzazione, le bozze e le impostazioni.
+  Future<void> _cancellaCache(BuildContext context, WidgetRef ref) async {
+    final ok = await showWfmConfirmDialog(
+      context: context,
+      title: 'Cancellare la cache?',
+      message: 'Il tablet dimentica i dati scaricati e ricarica tutto dal '
+          'cruscotto. Spariscono anche le operazioni che il server ha '
+          'rifiutato. Gli OdL e gli avvisi che avevi tolto dal tablet possono '
+          'ricomparire. Restano ciò che hai creato e non hai ancora inviato, '
+          'le operazioni in attesa di rete, le bozze e le impostazioni.',
+      confirmLabel: 'Cancella',
+    );
+    if (ok != true) return;
+    await AvvisiRimossiStore.svuota();
+    await OdlRimossiStore.svuota();
+    await ArrivalStore.svuota();
+    await ref.read(localDataSourceProvider).clearWorkOrders();
+    // Operazioni che il server ha rifiutato: non partiranno mai, restavano
+    // in coda a ogni riavvio. Quelle in attesa di rete non si toccano.
+    final sync = ref.read(syncRepositoryProvider);
+    for (final op in await sync.getQueue()) {
+      if (op.status == SyncStatus.failed) await sync.cancel(op.id);
+    }
+    ref.invalidate(syncQueueProvider);
+    ref.invalidate(workOrdersProvider);
+    ref.invalidate(avvisiProvider);
+    ref.invalidate(avvisoDetailProvider);
+    ref.invalidate(prontoInterventoAvvisiProvider);
+    ref.invalidate(dashboardStatsProvider);
+    if (context.mounted) {
+      showSapToast(context, 'Cache cancellata: dati ricaricati dal cruscotto');
+    }
   }
 
   Future<void> _exportExcel(BuildContext context, WidgetRef ref) async {

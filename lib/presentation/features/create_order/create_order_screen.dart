@@ -12,6 +12,7 @@ import '../../../core/utils/validators.dart';
 import '../../../core/widgets/widgets.dart';
 import '../../../domain/entities/entities.dart';
 import '../../providers/anagrafica_provider.dart';
+import '../../providers/assegnazione_differita_provider.dart';
 import '../../providers/auth_provider.dart';
 import '../../providers/avviso_extension_provider.dart';
 import '../../providers/avvisi_provider.dart';
@@ -434,12 +435,15 @@ class _CreateOrderScreenState extends ConsumerState<CreateOrderScreen> {
       notes: notes,
       accountingSector: settore,
       cidAssegnato: cid,
-      assegnaA: _assegnaA,
+      assegnaA: _assegnaA == kAssegnaPiuTardi ? null : _assegnaA,
       createdAt: now,
       localStatus: LocalSyncStatus.pendingUpload,
     );
     // Local-first: l'OdL resta sul tablet finché l'operatore non sincronizza.
     await ref.read(creationControllerProvider).addWorkOrder(order);
+    final piuTardi = _assegnaA == kAssegnaPiuTardi;
+    // Assegnazione rimandata: resta sul tablet, non inviato, finché non si sceglie.
+    if (piuTardi) await ref.read(daAssegnareProvider.notifier).segna(code);
     // Da avviso: l'avviso risulta "OdL generato" e non ricompare tra i Pronto
     // Intervento da prendere in carico (stesso comportamento di "Genera OdL").
     final daAvviso = _notificaPrecedenteCtrl.text.trim();
@@ -453,7 +457,13 @@ class _CreateOrderScreenState extends ConsumerState<CreateOrderScreen> {
 
     // Conferma della creazione con l'invio proposto subito: l'operatore non
     // deve cercare altrove il pulsante di sincronizzazione.
-    await showCreatedSyncDialog(
+    if (piuTardi) {
+      showSapToast(
+          context,
+          'Ordine salvato sul tablet: da assegnare. Lo assegni dopo, da '
+          '«Da sincronizzare» o dal dettaglio.');
+    } else {
+      await showCreatedSyncDialog(
       context,
       ref,
       title: 'Ordine creato',
@@ -462,7 +472,8 @@ class _CreateOrderScreenState extends ConsumerState<CreateOrderScreen> {
               'Vuoi inviarlo subito al cruscotto?'
           : 'L\'ordine di lavoro è salvato sul tablet: passerà a $_assegnaA '
               'appena inviato al cruscotto. Vuoi inviarlo subito?',
-    );
+      );
+    }
     if (!mounted) return;
     // Dopo la creazione si torna alla LISTA degli OdL (non al dettaglio): il
     // nuovo OdL è lì, in attesa di sincronizzazione, e il tasto Indietro non
@@ -917,7 +928,7 @@ class _CreateOrderScreenState extends ConsumerState<CreateOrderScreen> {
                     value: _assegnaA,
                     onChanged: (cid) => setState(() => _assegnaA = cid),
                   ),
-                  if (_assegnaA != null)
+                  if (_assegnaA != null && _assegnaA != kAssegnaPiuTardi)
                     const Padding(
                       padding: EdgeInsets.only(top: 6),
                       child: Text(

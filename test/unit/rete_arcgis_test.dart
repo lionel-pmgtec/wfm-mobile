@@ -261,10 +261,22 @@ void main() {
       return aperti;
     }
 
-    /// Da zoom 13 a 16 (il minimo della rete) e attesa del caricamento.
+    /// Da zoom 13 a 16: la rete è caricata e i punti sono distinguibili.
     Future<void> avvicinaAllaRete(WidgetTester t) async {
       for (var i = 0; i < 3; i++) {
         await t.tap(find.byTooltip('Avvicina'));
+        await t.pump();
+      }
+      await t.pump(const Duration(milliseconds: 600));
+      await t.pump();
+    }
+
+    /// Sotto il minimo della rete (letto dalla configurazione, non fissato nel
+    /// test): lì la mappa invita ad avvicinarsi invece di caricare i punti.
+    Future<void> allontanatiDallaRete(WidgetTester t) async {
+      final passi = 14 - ReteArcgisConfig.zoomMinimo.ceil();
+      for (var i = 0; i < (passi > 0 ? passi : 1); i++) {
+        await t.tap(find.byTooltip('Allontana'));
         await t.pump();
       }
       await t.pump(const Duration(milliseconds: 600));
@@ -278,11 +290,11 @@ void main() {
       await t.pumpAndSettle();
 
       expect(find.text('Fondo mappa'), findsWidgets);
-      expect(find.text('Rete Viva Servizi'), findsNothing);
+      expect(find.text('Livelli di rete'), findsNothing);
       // Solo i contatori degli interventi (dal backend), niente livelli Viva.
       expect(find.byType(SwitchListTile), findsNWidgets(2));
       expect(find.text('Contatori degli interventi'), findsOneWidget);
-      expect(find.widgetWithText(SwitchListTile, 'Rete idrica Viva Servizi'),
+      expect(find.widgetWithText(SwitchListTile, 'Rete idrica'),
           findsOneWidget);
       expect(find.textContaining('ARCGIS_TOKEN'), findsNothing);
     });
@@ -293,7 +305,7 @@ void main() {
       await t.tap(find.byTooltip('Fondo mappa'));
       await t.pumpAndSettle();
 
-      expect(find.text('Rete Viva Servizi'), findsOneWidget);
+      expect(find.text('Livelli di rete'), findsOneWidget);
       final interruttori = [
         for (final titolo in ['Contatori', 'Riduttori di pressione'])
           t.widget<SwitchListTile>(find.widgetWithText(SwitchListTile, titolo)),
@@ -316,8 +328,7 @@ void main() {
         (t) async {
       final rete = _ReteFinta();
       await apri(t, rete: rete);
-      await t.pump(const Duration(milliseconds: 600));
-      await t.pump();
+      await allontanatiDallaRete(t);
       expect(find.textContaining('Avvicinati per vedere la rete'),
           findsOneWidget);
       expect(rete.zone, isEmpty);

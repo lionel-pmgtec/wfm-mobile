@@ -13,7 +13,11 @@ import '../../../core/widgets/widgets.dart';
 import '../work_orders/widgets/odl_actions_menu.dart';
 import '../../../domain/entities/entities.dart';
 import '../../../core/utils/validators.dart';
+import '../../../core/services/stock_impegnato_store.dart';
+import '../assistente/assistente_esito_screen.dart';
 import '../../providers/anagrafica_provider.dart';
+import '../../providers/attachments_provider.dart';
+import 'documento_lavoro_screen.dart';
 import '../../providers/appointments_provider.dart';
 import '../../providers/auth_provider.dart';
 import '../../providers/esito_provider.dart';
@@ -59,6 +63,10 @@ class _EsitoScreenState extends ConsumerState<EsitoScreen> {
   DateTime? _endOverride;
   bool _submitting = false;
 
+  /// Campi compilati dall'assistente AI (da ricontrollare prima dell'invio).
+  Set<CampoBozza> _campiAssistente = {};
+  Set<CampoBozza> _incertiAssistente = {};
+
   /// Inizio intervento: l'ora in cui l'operatore ha premuto "Avvia" (registrata
   /// in locale), altrimenti adesso. NON si ricava dalla data/ora
   /// dell'appuntamento: quello è il rendez-vous preso col cliente, non
@@ -70,6 +78,25 @@ class _EsitoScreenState extends ConsumerState<EsitoScreen> {
       DateTime.now();
 
   DateTime _endOf() => _endOverride ?? DateTime.now();
+
+  /// Il lavoro è stato avviato? Un OdL solo assegnato non si chiude: senza
+  /// esecuzione non c'è un esito da raccontare. Vale l'avvio registrato sul
+  /// tablet oppure uno stato che l'esecuzione la presuppone (anche se l'avvio
+  /// è avvenuto su un altro dispositivo).
+  bool _avviato(WorkOrder? o) {
+    if (ref.read(odlExtensionProvider(widget.code)).avviatoIl != null) {
+      return true;
+    }
+    return switch (o?.status) {
+      WorkOrderStatus.inEsecuzione ||
+      WorkOrderStatus.inPausa ||
+      WorkOrderStatus.sospeso ||
+      WorkOrderStatus.completato ||
+      WorkOrderStatus.inviatoSAP =>
+        true,
+      _ => false,
+    };
+  }
 
   /// Nuovo contatore = POSA contatore, o attivazione senza contatore in
   /// anagrafica: la matricola e la lettura le inserisce l'operatore e non c'è
@@ -303,6 +330,101 @@ class _EsitoScreenState extends ConsumerState<EsitoScreen> {
     );
   }
 
+  /// Apre l'assistente AI: dettatura → bozza → revisione. La bozza accettata
+  /// riempie il modulo, ma NON salva e NON invia: l'operatore convalida
+  /// sempre col pulsante "Convalida e invia".
+  Future<void> _apriAssistente(WorkOrder? order) async {
+    final bozza = await Navigator.of(context).push<BozzaEsito>(
+      MaterialPageRoute(
+        builder: (_) => AssistenteEsitoScreen(
+          workOrderCode: widget.code,
+          tipoOdl: order?.woType,
+          conLettura: order?.hasMeterReading ?? false,
+        ),
+      ),
+    );
+    if (bozza == null || !mounted) return;
+    final compilati = <CampoBozza>{};
+    setState(() {
+      if (bozza.esito != null) {
+        _result = bozza.esito;
+        compilati.add(CampoBozza.esito);
+      }
+      if (bozza.causa != null) {
+        _causeCode = bozza.causa;
+        compilati.add(CampoBozza.causa);
+      }
+      if (bozza.soluzione != null) {
+        _solutionCode = bozza.soluzione;
+        compilati.add(CampoBozza.soluzione);
+      }
+      if (bozza.lettura != null) {
+        _finalReadingCtrl.text = '${bozza.lettura}';
+        compilati.add(CampoBozza.lettura);
+      }
+      if (bozza.note.isNotEmpty) {
+        // Si aggiunge ai commenti già scritti, non li sostituisce.
+        final t = _notesCtrl.text.trim();
+        _notesCtrl.text = t.isEmpty ? bozza.note : '$t\n${bozza.note}';
+        compilati.add(CampoBozza.note);
+      }
+    });
+    if (bozza.materiali.isNotEmpty) {
+      await ref.read(odlExtensionProvider(widget.code).notifier).addMateriali([
+        for (final m in bozza.materiali)
+          MaterialUsage(
+            materialCode: m.codice,
+            description: m.descrizione,
+            plannedQuantity: m.quantita,
+            usedQuantity: m.quantita,
+            unitOfMeasure: m.unita,
+            warehouseCode: m.magazzino,
+          ),
+      ]);
+      for (final m in bozza.materiali) {
+        await StockImpegnatoStore.impegna(m.codice, m.magazzino, m.quantita);
+      }
+      compilati.add(CampoBozza.materiali);
+    }
+    if (!mounted) return;
+    setState(() {
+      _campiAssistente = compilati;
+      _incertiAssistente = bozza.incerti.intersection(compilati);
+    });
+    showSapToast(
+        context,
+        bozza.oreLavoro != null
+            ? 'Bozza applicata. Ore (${bozza.oreLavoro}) da inserire in Operazioni'
+            : 'Bozza applicata: controlla i campi prima dell\'invio');
+  }
+
+  /// Promemoria dei campi compilati dall'assistente.
+  Widget _bannerAssistente() {
+    if (_campiAssistente.isEmpty) return const SizedBox.shrink();
+    final incerti = _incertiAssistente.map((c) => c.label).join(', ');
+    return Container(
+      margin: const EdgeInsets.only(top: 12),
+      padding: const EdgeInsets.all(12),
+      decoration: BoxDecoration(
+        color: AppColors.primarySurface,
+        borderRadius: BorderRadius.circular(10),
+      ),
+      child: Row(children: [
+        const Icon(Icons.auto_awesome_rounded,
+            size: 18, color: AppColors.primary),
+        const SizedBox(width: 8),
+        Expanded(
+          child: Text(
+            'Compilati dall\'assistente: '
+            '${_campiAssistente.map((c) => c.label).join(', ')}.'
+            '${incerti.isEmpty ? '' : ' Da controllare: $incerti.'}',
+            style: AppTextStyles.bodySmall,
+          ),
+        ),
+      ]),
+    );
+  }
+
   /// Aggiunge un oggetto del lavoro (targa/equipment + descrizione).
   Future<void> _addObject() async {
     final oggetto = await showDialog<EsitoObject>(
@@ -349,6 +471,15 @@ class _EsitoScreenState extends ConsumerState<EsitoScreen> {
       child: ListView(
         padding: kPagePadding,
         children: [
+            SizedBox(
+              height: 52,
+              child: OutlinedButton.icon(
+                onPressed: _submitting ? null : () => _apriAssistente(order),
+                icon: const Icon(Icons.mic_rounded),
+                label: const Text('Compila con la voce'),
+              ),
+            ),
+            _bannerAssistente(),
             const SectionHeader(title: 'TEMPI INTERVENTO'),
             FormGrid(children: [
               _timeField('Inizio', _startOf(order),
@@ -464,6 +595,8 @@ class _EsitoScreenState extends ConsumerState<EsitoScreen> {
               loading: () => const LinearProgressIndicator(),
               error: (e, _) => Text('Errore: $e', style: AppTextStyles.bodySmall),
               data: (list) => DropdownButtonFormField<String>(
+                // La chiave ricrea il campo quando l'assistente cambia il valore.
+                key: ValueKey('_causeCode-$_causeCode'),
                 initialValue: _causeCode,
                 isExpanded: true,
                 decoration: const InputDecoration(labelText: 'Motivo intervento'),
@@ -481,6 +614,8 @@ class _EsitoScreenState extends ConsumerState<EsitoScreen> {
               loading: () => const SizedBox.shrink(),
               error: (e, _) => const SizedBox.shrink(),
               data: (list) => DropdownButtonFormField<String>(
+                // La chiave ricrea il campo quando l'assistente cambia il valore.
+                key: ValueKey('_solutionCode-$_solutionCode'),
                 initialValue: _solutionCode,
                 isExpanded: true,
                 decoration: const InputDecoration(labelText: 'Soluzione fornita'),
@@ -643,10 +778,36 @@ class _EsitoScreenState extends ConsumerState<EsitoScreen> {
               maxLines: 4,
             ),
             const SizedBox(height: 24),
+            _DocumentoLavoroButton(code: widget.code, enabled: !_submitting),
+            const SizedBox(height: 12),
+            if (!_avviato(order)) ...[
+              Container(
+                padding: const EdgeInsets.all(12),
+                decoration: BoxDecoration(
+                  color: AppColors.accentOrange.withValues(alpha: 0.10),
+                  borderRadius: BorderRadius.circular(10),
+                  border: Border.all(
+                      color: AppColors.accentOrange.withValues(alpha: 0.4)),
+                ),
+                child: Row(children: const [
+                  Icon(Icons.play_circle_outline,
+                      size: 18, color: AppColors.accentOrange),
+                  SizedBox(width: 8),
+                  Expanded(
+                    child: Text(
+                        "L'esito si invia solo dopo aver avviato il lavoro: "
+                        "premi «Avvia» sull'ordine.",
+                        style: TextStyle(
+                            fontSize: 12.5, color: AppColors.textSecondary)),
+                  ),
+                ]),
+              ),
+              const SizedBox(height: 12),
+            ],
             SizedBox(
               height: 52,
               child: ElevatedButton.icon(
-                onPressed: _submitting ? null : _submit,
+                onPressed: _submitting || !_avviato(order) ? null : _submit,
                 icon: _submitting
                     ? const SizedBox(
                         width: 18,
@@ -849,6 +1010,37 @@ class _OggettoLavoroDialogState extends State<OggettoLavoroDialog> {
             ),
           ),
         ),
+      ),
+    );
+  }
+}
+
+
+/// Prima di convalidare: documento di avvenuto lavoro da controllare e firmare.
+class _DocumentoLavoroButton extends ConsumerWidget {
+  final String code;
+  final bool enabled;
+  const _DocumentoLavoroButton({required this.code, required this.enabled});
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final allegati = ref.watch(attachmentsProvider(code)).valueOrNull ?? const [];
+    final fatto = allegati.any((a) =>
+        a.type == AttachmentType.documento &&
+        a.fileName.startsWith(kPrefissoDocumentoLavoro));
+    return SizedBox(
+      height: 48,
+      child: OutlinedButton.icon(
+        onPressed: enabled
+            ? () => Navigator.of(context).push(MaterialPageRoute<bool>(
+                builder: (_) => DocumentoLavoroScreen(code: code)))
+            : null,
+        icon: Icon(fatto
+            ? Icons.check_circle_rounded
+            : Icons.assignment_turned_in_outlined),
+        label: Text(fatto
+            ? 'Documento di avvenuto lavoro allegato (modifica)'
+            : 'Documento di avvenuto lavoro'),
       ),
     );
   }

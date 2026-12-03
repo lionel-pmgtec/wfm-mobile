@@ -35,8 +35,13 @@ import '../../domain/repositories/odl_extension_repository.dart';
 // ─── CONFIG & SERVIZI DI BASE ─────────────────────────────────────────────
 
 final appConfigProvider = Provider<AppConfig>((ref) => kAppConfig);
+/// Messaggio mostrato all'avvio, in parole: l'indirizzo del server e il codice
+/// HTTP restano nei log.
 final backendStatusProvider =
-    Provider<String>((ref) => 'Backend non verificato');
+    Provider<String>((ref) => 'Collegamento al server non verificato');
+
+/// Il server risponde? Decide il colore dell'avviso all'avvio.
+final backendConnessoProvider = Provider<bool>((ref) => false);
 
 final connectivityProvider = Provider<ConnectivityService>((ref) {
   final service = ConnectivityService();

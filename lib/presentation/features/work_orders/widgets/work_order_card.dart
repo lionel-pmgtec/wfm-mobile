@@ -12,6 +12,7 @@ import '../../../../core/utils/formatters.dart';
 import '../../../../core/services/arrival_store.dart';
 import '../../../../core/widgets/widgets.dart';
 import '../../../../domain/entities/entities.dart';
+import '../../../providers/assegnazione_differita_provider.dart';
 import '../../../providers/creation_provider.dart';
 import 'odl_actions_menu.dart';
 
@@ -106,12 +107,16 @@ class WorkOrderCard extends ConsumerWidget {
                       color: AppColors.accentOrange.withValues(alpha: 0.12),
                       borderRadius: BorderRadius.circular(4),
                     ),
-                    child: const Row(mainAxisSize: MainAxisSize.min, children: [
-                      Icon(Icons.cloud_off_rounded,
+                    child: Row(mainAxisSize: MainAxisSize.min, children: [
+                      const Icon(Icons.cloud_off_rounded,
                           size: 11, color: AppColors.accentOrange),
-                      SizedBox(width: 4),
-                      Text('DA SINCRONIZZARE',
-                          style: TextStyle(
+                      const SizedBox(width: 4),
+                      Text(
+                          ref.watch(daAssegnareProvider)
+                                  .contains(order.externalCode)
+                              ? 'DA ASSEGNARE'
+                              : 'DA SINCRONIZZARE',
+                          style: const TextStyle(
                               fontSize: 9,
                               fontWeight: FontWeight.w700,
                               color: AppColors.accentOrange)),

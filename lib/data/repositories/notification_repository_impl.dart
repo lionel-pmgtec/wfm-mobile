@@ -67,6 +67,18 @@ class NotificationRepositoryImpl implements NotificationRepository {
   }
 
   @override
+  Future<Result<void>> reassign(
+      String numeroAvviso, String technicianCid) async {
+    try {
+      await remote.reassignAvviso(numeroAvviso, technicianCid);
+      return const Success<void>(null);
+    } catch (e) {
+      return Err(ServerFailure(_messaggioPulito(e,
+          fallback: "Impossibile passare l'avviso al collega.")));
+    }
+  }
+
+  @override
   Future<Result<void>> deleteAvviso(String numeroAvviso) async {
     try {
       await remote.deleteAvviso(numeroAvviso);

@@ -77,6 +77,37 @@ class OdlOreLavorate {
       );
 }
 
+/// Dati del «Documento di avvenuto lavoro» compilati dal tecnico: restano sul
+/// tablet finché l'OdL c'è, così riaprendo il documento si ritrova tutto.
+class DocumentoAvvenutoLavoro {
+  final String nome;
+  final String cognome;
+  final String via;
+  /// PNG della firma del cliente, in base64 (come [FirmaCliente]).
+  final String? firmaPngBase64;
+
+  const DocumentoAvvenutoLavoro({
+    this.nome = '',
+    this.cognome = '',
+    this.via = '',
+    this.firmaPngBase64,
+  });
+
+  Map<String, dynamic> toJson() => {
+        'nome': nome,
+        'cognome': cognome,
+        'via': via,
+        'firmaPngBase64': firmaPngBase64,
+      };
+
+  factory DocumentoAvvenutoLavoro.fromJson(Map json) => DocumentoAvvenutoLavoro(
+        nome: (json['nome'] as String?) ?? '',
+        cognome: (json['cognome'] as String?) ?? '',
+        via: (json['via'] as String?) ?? '',
+        firmaPngBase64: json['firmaPngBase64'] as String?,
+      );
+}
+
 class OdlExtension {
   final String odlCode; // externalCode dell'OdL
   final List<OdlAttivita> attivita;
@@ -100,6 +131,9 @@ class OdlExtension {
   /// mezzanotte dell'appuntamento, ma l'ora effettiva di avvio.
   final DateTime? avviatoIl;
 
+  /// Documento di avvenuto lavoro già compilato, se c'è.
+  final DocumentoAvvenutoLavoro? documentoLavoro;
+
   final DateTime updatedAt;
 
   const OdlExtension({
@@ -114,6 +148,7 @@ class OdlExtension {
     this.materiali = const [],
     this.ore = const [],
     this.avviatoIl,
+    this.documentoLavoro,
     required this.updatedAt,
   });
 
@@ -135,6 +170,7 @@ class OdlExtension {
     List<MaterialUsage>? materiali,
     List<OdlOreLavorate>? ore,
     DateTime? avviatoIl,
+    DocumentoAvvenutoLavoro? documentoLavoro,
   }) =>
       OdlExtension(
         odlCode: odlCode,
@@ -152,6 +188,7 @@ class OdlExtension {
         materiali: materiali ?? this.materiali,
         ore: ore ?? this.ore,
         avviatoIl: avviatoIl ?? this.avviatoIl,
+        documentoLavoro: documentoLavoro ?? this.documentoLavoro,
         updatedAt: DateTime.now(),
       );
 
@@ -167,6 +204,7 @@ class OdlExtension {
         'materiali': materiali.map(_materialeToJson).toList(),
         'ore': ore.map((o) => o.toJson()).toList(),
         'avviatoIl': avviatoIl?.toIso8601String(),
+        'documentoLavoro': documentoLavoro?.toJson(),
         'updatedAt': updatedAt.toIso8601String(),
       };
 
@@ -200,6 +238,9 @@ class OdlExtension {
             .map((e) => OdlOreLavorate.fromJson(e as Map))
             .toList(),
         avviatoIl: DateTime.tryParse(json['avviatoIl'] as String? ?? ''),
+        documentoLavoro: json['documentoLavoro'] != null
+            ? DocumentoAvvenutoLavoro.fromJson(json['documentoLavoro'] as Map)
+            : null,
         updatedAt: DateTime.tryParse(json['updatedAt'] as String? ?? '') ??
             DateTime.now(),
       );

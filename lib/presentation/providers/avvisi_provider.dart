@@ -4,6 +4,7 @@ import '../../core/network/result.dart';
 import '../../core/services/arrival_store.dart';
 import '../../core/services/avvisi_rimossi_store.dart';
 import '../../domain/entities/entities.dart';
+import '../../domain/repositories/notification_repository.dart';
 import 'core_providers.dart';
 import 'creation_provider.dart';
 import 'work_orders_provider.dart';
@@ -74,6 +75,8 @@ final avvisiProvider = FutureProvider<List<NotificationAvviso>>((ref) async {
         .toList();
   }
 
+  await _ripristinaAvvisiDegliOdlAperti(ref);
+
   final repo = ref.watch(notificationRepositoryProvider);
   try {
     final res = await repo.getAvvisi(query: query.isEmpty ? null : query);
@@ -86,8 +89,13 @@ final avvisiProvider = FutureProvider<List<NotificationAvviso>>((ref) async {
     if (query.trim().isEmpty) {
       await ArrivalStore.seen('avv', remote.map((a) => a.numeroAvviso));
     }
+    // Gli avvisi richiamati dagli OdL aperti ma non assegnati al tecnico: il
+    // backend non li elenca, li concede solo in lettura dal dettaglio.
+    final collegati = query.trim().isEmpty
+        ? await _avvisiCollegatiAgliOdl(ref, repo, [...locali, ...remote])
+        : const <NotificationAvviso>[];
     return ArrivalStore.sortNewestFirst(
-        [...locali, ...remote], 'avv', (a) => a.numeroAvviso);
+        [...locali, ...remote, ...collegati], 'avv', (a) => a.numeroAvviso);
   } catch (_) {
     if (locali.isNotEmpty) {
       return ArrivalStore.sortNewestFirst(
@@ -96,6 +104,51 @@ final avvisiProvider = FutureProvider<List<NotificationAvviso>>((ref) async {
     rethrow;
   }
 });
+
+/// Avvisi richiamati da un OdL aperto che non sono nell'elenco: si scaricano
+/// dal dettaglio (il backend li apre in sola lettura se l'OdL è del tecnico).
+/// Chi non si riesce a leggere (404, rete) resta fuori, senza errori.
+Future<List<NotificationAvviso>> _avvisiCollegatiAgliOdl(
+    Ref ref, NotificationRepository repo, List<NotificationAvviso> presenti) async {
+  try {
+    final ordini = await ref.watch(workOrdersProvider.future);
+    final noti = presenti.map((a) => AvvisiRimossiStore.chiave(a.numeroAvviso)).toSet();
+    final da = <String, String>{}; // chiave -> numero com'è nell'OdL
+    for (final o in ordini) {
+      if (o.isClosed) continue;
+      for (final n in [o.avvisoOrigine, o.notificationNumberSap]) {
+        if (n == null || n.trim().isEmpty) continue;
+        final k = AvvisiRimossiStore.chiave(n);
+        if (k.isEmpty || noti.contains(k) || AvvisiRimossiStore.contiene(n)) continue;
+        da.putIfAbsent(k, () => n.trim());
+      }
+    }
+    final risultati = await Future.wait(da.values.map((n) async {
+      final r = await repo.getAvvisoDetail(n);
+      return r.valueOrNull;
+    }));
+    return risultati.whereType<NotificationAvviso>().toList();
+  } catch (_) {
+    return const [];
+  }
+}
+
+/// Un avviso tolto dal tablet (OdL chiuso o eliminato) torna visibile se un OdL
+/// ancora aperto lo richiama: l'operatore deve poterlo aprire e ritrovarlo in
+/// elenco. Senza questo, il nuovo OdL mostrerebbe un avviso "fantasma".
+Future<void> _ripristinaAvvisiDegliOdlAperti(Ref ref) async {
+  try {
+    final ordini = await ref.watch(workOrdersProvider.future);
+    for (final o in ordini) {
+      if (o.isClosed) continue;
+      for (final n in [o.avvisoOrigine, o.notificationNumberSap]) {
+        if (n != null && n.isNotEmpty && AvvisiRimossiStore.contiene(n)) {
+          await AvvisiRimossiStore.ripristina(n);
+        }
+      }
+    }
+  } catch (_) {/* elenco OdL non disponibile: nessun ripristino */}
+}
 
 /// OdL presente sul tablet generato da questo avviso (`avvisoOrigine`).
 ///
@@ -118,8 +171,8 @@ final ordineCollegatoProvider =
   return null;
 });
 
-final avvisoDetailProvider =
-    FutureProvider.family<NotificationAvviso, String>((ref, numero) async {
+final avvisoDetailProvider = FutureProvider.autoDispose
+    .family<NotificationAvviso, String>((ref, numero) async {
   // Eliminato su questo tablet (anche se il backend lo ha ancora): non si apre.
   if (AvvisiRimossiStore.contiene(numero)) {
     throw const NonTrovatoFailure('Questo avviso è stato eliminato.');

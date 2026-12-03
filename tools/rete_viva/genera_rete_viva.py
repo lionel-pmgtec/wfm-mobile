@@ -1,6 +1,8 @@
-"""Genera la mappa della rete Viva Servizi (zona Ancona 60128) per l'app.
+"""Genera la mappa della rete Viva Servizi per l'app, una zona per volta.
 
-Uscita: assets/rete_viva/rete_viva_ancona.geojson, letto dalla mappa del tablet.
+Uscita: assets/rete_viva/rete_viva_<zona>.geojson. La mappa del tablet legge
+tutti i file della cartella: per coprire un posto nuovo basta aggiungere una
+zona a ZONE e lanciare lo script con il suo nome.
 
 Da dove vengono i dati:
 - vie e edifici: OpenStreetMap (API ufficiale, riquadro BBOX), (c) OpenStreetMap
@@ -16,7 +18,10 @@ Cosa costruisce:
 - l'allaccio (tratteggio rosa) dal contatore alla condotta;
 - i riduttori di pressione negli incroci della rete di adduzione.
 
-Uso:  python tools/rete_viva/genera_rete_viva.py
+E' una ricostruzione sulle strade reali, non il tracciato vero delle tubazioni.
+
+Uso:  python tools/rete_viva/genera_rete_viva.py            (tutte le zone)
+      python tools/rete_viva/genera_rete_viva.py agugliano  (solo quella)
 """
 
 import json
@@ -28,10 +33,17 @@ import urllib.request
 import xml.etree.ElementTree as ET
 from concurrent.futures import ThreadPoolExecutor
 
-BBOX = (13.5030, 43.5955, 13.5190, 43.6030)  # ovest, sud, est, nord
-COMUNE = 'Ancona'
-USCITA = os.path.join(os.path.dirname(__file__), '..', '..', 'assets',
-                      'rete_viva', 'rete_viva_ancona.geojson')
+# bbox = ovest, sud, est, nord. `comune` e `cap` valgono quando l'indirizzo
+# non li porta; `sigla` numera i riduttori, `contatori` gli id dei contatori.
+ZONE = [
+    {'nome': 'ancona', 'comune': 'Ancona', 'cap': '60128', 'sigla': 'AN',
+     'contatori': 'C', 'bbox': (13.5030, 43.5955, 13.5190, 43.6030)},
+    # La Chiusa / Via Molino / Contrada Molino.
+    {'nome': 'agugliano', 'comune': 'Agugliano', 'cap': '60020', 'sigla': 'AG',
+     'contatori': 'AGC', 'bbox': (13.3180, 43.5530, 13.3520, 43.5750)},
+]
+CARTELLA = os.path.join(os.path.dirname(__file__), '..', '..', 'assets',
+                        'rete_viva')
 
 TIPI_STRADA = {'primary', 'secondary', 'tertiary', 'residential',
                'unclassified', 'living_street', 'pedestrian'}
@@ -55,9 +67,13 @@ def scarica(url):
 
 # ─── Geometria (metri locali, sufficiente su 1-2 km) ─────────────────────────
 
-LAT0 = (BBOX[1] + BBOX[3]) / 2
-MX = 111320 * math.cos(math.radians(LAT0))
+MX = 111320.0  # ricalcolato per la latitudine di ogni zona
 MY = 110540
+
+
+def imposta_zona(bbox):
+    global MX
+    MX = 111320 * math.cos(math.radians((bbox[1] + bbox[3]) / 2))
 
 
 def a_metri(lon, lat):
@@ -111,13 +127,17 @@ def indirizzo_esri(lon, lat):
         if not completo or not (a.get('City') or '').strip():
             return None
         via = completo[:-len(civico) - 1] if civico and completo.endswith(' ' + civico) else completo
-        return {'via': via, 'civico': civico, 'cap': (a.get('Postal') or '').strip()}
+        return {'via': via, 'civico': civico, 'cap': (a.get('Postal') or '').strip(),
+                'comune': (a.get('City') or '').strip()}
     except Exception:
         return None
 
 
-def main():
-    print('Scarico OpenStreetMap…')
+def genera(zona):
+    BBOX = zona['bbox']
+    COMUNE = zona['comune']
+    imposta_zona(BBOX)
+    print(f"[{zona['nome']}] Scarico OpenStreetMap…")
     xml = scarica('https://api.openstreetmap.org/api/0.6/map?bbox=' +
                   ','.join(str(v) for v in BBOX))
     root = ET.fromstring(xml)
@@ -174,7 +194,7 @@ def main():
         features.append({'type': 'Feature',
                          'geometry': {'type': 'Point', 'coordinates': [
                              round(nodi[x][0], 6), round(nodi[x][1], 6)]},
-                         'properties': {'tipo': 'riduttore', 'codice': f'AN{i:02d}',
+                         'properties': {'tipo': 'riduttore', 'codice': f"{zona['sigla']}{i:02d}",
                                         'via': ' / '.join(nomi_via[:2]),
                                         'comune': COMUNE}})
     print(f'Riduttori: {len(riduttori)}')
@@ -193,7 +213,8 @@ def main():
         if p:
             civici.append((a_metri(*p), {'via': t['addr:street'],
                                          'civico': t['addr:housenumber'],
-                                         'cap': t.get('addr:postcode', '')}))
+                                         'cap': t.get('addr:postcode', ''),
+                                         'comune': t.get('addr:city', '')}))
 
     # ── Un contatore per edificio ────────────────────────────────────────────
     edifici = []
@@ -214,7 +235,8 @@ def main():
         ind = None
         if 'addr:housenumber' in t and 'addr:street' in t:
             ind = {'via': t['addr:street'], 'civico': t['addr:housenumber'],
-                   'cap': t.get('addr:postcode', '')}
+                   'cap': t.get('addr:postcode', ''),
+                   'comune': t.get('addr:city', '')}
         edifici.append({'poli': poli, 'centro': (cx, cy), 'ind': ind})
 
     for e in edifici:
@@ -253,19 +275,37 @@ def main():
         features.append({'type': 'Feature',
                          'geometry': {'type': 'Point', 'coordinates': [
                              round(lon, 6), round(lat, 6)]},
-                         'properties': {'tipo': 'contatore', 'id': f'C{n:04d}',
+                         'properties': {'tipo': 'contatore',
+                                        'id': f"{zona['contatori']}{n:04d}",
                                         'via': ind['via'], 'civico': ind['civico'],
-                                        'cap': ind.get('cap') or '60128',
-                                        'comune': COMUNE}})
+                                        'cap': ind.get('cap') or zona['cap'],
+                                        # Ai bordi della zona l'edificio puo'
+                                        # stare nel comune accanto.
+                                        'comune': ind.get('comune') or COMUNE}})
     print(f'Contatori: {n}')
 
-    os.makedirs(os.path.dirname(USCITA), exist_ok=True)
-    with open(USCITA, 'w', encoding='utf-8') as f:
+    uscita = os.path.join(CARTELLA, f"rete_viva_{zona['nome']}.geojson")
+    os.makedirs(CARTELLA, exist_ok=True)
+    with open(uscita, 'w', encoding='utf-8') as f:
         json.dump({'type': 'FeatureCollection',
                    'fonte': 'OpenStreetMap (ODbL) + Esri reverseGeocode',
                    'bbox': list(BBOX), 'features': features},
                   f, ensure_ascii=False, separators=(',', ':'))
-    print('Scritto', os.path.normpath(USCITA))
+    print('Scritto', os.path.normpath(uscita))
+
+
+def main():
+    richieste = [a.lower() for a in sys.argv[1:]]
+    note = {z['nome'] for z in ZONE}
+    sconosciute = [r for r in richieste if r not in note]
+    if sconosciute:
+        print('Zone sconosciute:', ', '.join(sconosciute),
+              '- note:', ', '.join(sorted(note)))
+        return 1
+    for zona in ZONE:
+        if not richieste or zona['nome'] in richieste:
+            genera(zona)
+    return 0
 
 
 if __name__ == '__main__':

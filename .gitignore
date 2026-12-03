@@ -76,3 +76,21 @@ GoogleService-Info.plist
 
 
 
+
+# Depots et fichiers locaux, hors app
+Backend-WFM-VIVA/
+Cruscotto-WFM/
+video/
+*.docx
+
+# Documenti interni, solo in locale
+CONTRATTO_ANAGRAFICHE.md
+DATI_TEST.md
+DOCUMENTAZIONE.md
+FLUSSO_CREAZIONE.md
+GUIDA_INGESTIONE_SAP.md
+GUIDA_POSTMAN_ARCGIS.md
+GUIDA_SOST_TABLET.md
+MANCANZE_BACKEND.md
+SPEC_ORE_PER_OPERAZIONE.md
+TEST_SOST_MANUALE.md

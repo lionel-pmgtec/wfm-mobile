@@ -14,6 +14,7 @@ import '../../../core/utils/formatters.dart';
 import '../../../core/services/arrival_store.dart';
 import '../../../core/widgets/widgets.dart';
 import '../../../domain/entities/entities.dart';
+import '../../providers/assegnazione_differita_provider.dart';
 import '../../providers/avviso_extension_provider.dart';
 import '../../providers/avvisi_provider.dart';
 import '../../providers/realtime_provider.dart';
@@ -540,6 +541,26 @@ class _AvvisoItem extends ConsumerWidget {
                                 fontWeight: FontWeight.w700,
                                 color: AppColors.primary)),
                         const SizedBox(width: 8),
+                        // Creato sul tablet e non ancora assegnato.
+                        if (ref
+                            .watch(daAssegnareProvider)
+                            .contains(avviso.numeroAvviso)) ...[
+                          Container(
+                            padding: const EdgeInsets.symmetric(
+                                horizontal: 6, vertical: 2),
+                            decoration: BoxDecoration(
+                              color:
+                                  AppColors.accentOrange.withValues(alpha: 0.12),
+                              borderRadius: BorderRadius.circular(4),
+                            ),
+                            child: const Text('DA ASSEGNARE',
+                                style: TextStyle(
+                                    fontSize: 9,
+                                    fontWeight: FontWeight.w700,
+                                    color: AppColors.accentOrange)),
+                          ),
+                          const SizedBox(width: 8),
+                        ],
                         // Badge tipo leggibile "CODICE · Descrizione" (Cruscotto).
                         Flexible(
                           child: Container(

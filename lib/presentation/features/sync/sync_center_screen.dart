@@ -12,7 +12,10 @@ import '../../../core/theme/app_theme.dart';
 import '../../../core/utils/formatters.dart';
 import '../../../core/widgets/widgets.dart';
 import '../../../domain/entities/entities.dart';
+import '../../providers/assegnazione_differita_provider.dart';
 import '../../providers/creation_provider.dart';
+import '../../widgets/assegnatario_field.dart';
+import '../../providers/core_providers.dart';
 import '../../providers/sync_provider.dart';
 
 class SyncCenterScreen extends ConsumerStatefulWidget {
@@ -41,16 +44,73 @@ class _SyncCenterScreenState extends ConsumerState<SyncCenterScreen>
     super.dispose();
   }
 
+  /// Un'operazione rifiutata dal server non partirà mai: si toglie dalla coda.
+  /// Il lavoro resta sul tablet; se serve si rifà dall'ordine.
+  Future<void> _elimina(SyncOperation op) async {
+    final ok = await showWfmConfirmDialog(
+      context: context,
+      title: "Eliminare l'operazione?",
+      message: '«${op.typeLabel}» su ${op.entityId} non verrà più inviata.',
+      confirmLabel: 'Elimina',
+      tone: WfmDialogTone.danger,
+    );
+    if (ok != true) return;
+    await ref.read(syncRepositoryProvider).cancel(op.id);
+    ref.invalidate(syncQueueProvider);
+    if (mounted) showSapToast(context, 'Operazione eliminata dalla coda');
+  }
+
+  /// Svuota in un colpo solo tutte le operazioni rifiutate dal server. Quelle
+  /// in attesa di rete restano: partiranno da sole.
+  Future<void> _eliminaRifiutate() async {
+    final tutte = ref.read(syncQueueProvider).valueOrNull ?? const [];
+    final rifiutate =
+        tutte.where((o) => o.status == SyncStatus.failed).toList();
+    if (rifiutate.isEmpty) return;
+    final ok = await showWfmConfirmDialog(
+      context: context,
+      title: 'Eliminare le operazioni rifiutate?',
+      message: '${rifiutate.length} operazioni che il server ha rifiutato non '
+          'verranno più inviate. Quelle in attesa di rete restano in coda.',
+      confirmLabel: 'Elimina',
+      tone: WfmDialogTone.danger,
+    );
+    if (ok != true) return;
+    final repo = ref.read(syncRepositoryProvider);
+    for (final o in rifiutate) {
+      await repo.cancel(o.id);
+    }
+    ref.invalidate(syncQueueProvider);
+    if (mounted) {
+      showSapToast(context, '${rifiutate.length} operazioni eliminate');
+    }
+  }
+
   Future<void> _invia({
     required String id,
     WorkOrder? order,
     NotificationAvviso? avviso,
   }) async {
-    setState(() => _inCorso = id);
     final ctrl = ref.read(creationControllerProvider);
+    // Creato "da assegnare": prima si sceglie a chi darlo.
+    String? scelto;
+    final daAssegnare = ctrl.eDaAssegnare(id);
+    if (daAssegnare) {
+      final r = await chiediAssegnatario(context,
+          titolo: order != null
+              ? 'A chi assegni l\'ordine?'
+              : 'A chi assegni l\'avviso?');
+      if (r == null || !mounted) return; // annullato: resta da assegnare
+      scelto = r.cid;
+    }
+    setState(() => _inCorso = id);
     final res = order != null
-        ? await ctrl.sendWorkOrder(order)
-        : await ctrl.sendAvviso(avviso!);
+        ? (daAssegnare
+            ? await ctrl.assegnaEInviaOdl(order, scelto)
+            : await ctrl.sendWorkOrder(order))
+        : (daAssegnare
+            ? await ctrl.assegnaEInviaAvviso(avviso!, scelto)
+            : await ctrl.sendAvviso(avviso!));
     if (!mounted) return;
     setState(() => _inCorso = null);
     showSapToast(context, res.message, isError: !res.ok);
@@ -65,8 +125,17 @@ class _SyncCenterScreenState extends ConsumerState<SyncCenterScreen>
     if (res.failed == 0 && res.nonPassati > 0) {
       // Inviati, ma almeno un OdL non è arrivato al collega scelto.
       showSapToast(context, res.primoNonPassato!, isError: true);
+    } else if (res.failed == 0 && res.ok == 0 && res.daAssegnare > 0) {
+      showSapToast(
+          context,
+          '${res.daAssegnare} da assegnare: scegli a chi darli prima di '
+          'sincronizzare.',
+          isError: true);
     } else if (res.failed == 0) {
-      showSapToast(context, 'Inviati ${res.ok} elementi al cruscotto');
+      showSapToast(
+          context,
+          'Inviati ${res.ok} elementi al cruscotto'
+          '${res.daAssegnare > 0 ? ' · ${res.daAssegnare} da assegnare restano sul tablet' : ''}');
     } else if (res.ok == 0) {
       showSapToast(
         context,
@@ -99,6 +168,13 @@ class _SyncCenterScreenState extends ConsumerState<SyncCenterScreen>
               tooltip: 'Sincronizza tutto',
               icon: const Icon(Icons.cloud_upload_outlined),
               onPressed: _inCorso == null ? _inviaTutto : null,
+            ),
+          if (coda.valueOrNull?.any((o) => o.status == SyncStatus.failed) ??
+              false)
+            IconButton(
+              tooltip: 'Elimina le operazioni rifiutate',
+              icon: const Icon(Icons.delete_sweep_outlined),
+              onPressed: _eliminaRifiutate,
             ),
           IconButton(
             tooltip: 'Coda operazioni offline',
@@ -137,6 +213,8 @@ class _SyncCenterScreenState extends ConsumerState<SyncCenterScreen>
               icona: Icons.assignment_outlined,
               busy: _inCorso == o.externalCode,
               bloccato: _inCorso != null,
+              daAssegnare:
+                  ref.watch(daAssegnareProvider).contains(o.externalCode),
               onCruscotto: () => _invia(id: o.externalCode, order: o),
             ),
           ),
@@ -154,6 +232,8 @@ class _SyncCenterScreenState extends ConsumerState<SyncCenterScreen>
               icona: Icons.notifications_none_rounded,
               busy: _inCorso == a.numeroAvviso,
               bloccato: _inCorso != null,
+              daAssegnare:
+                  ref.watch(daAssegnareProvider).contains(a.numeroAvviso),
               onCruscotto: () => _invia(id: a.numeroAvviso, avviso: a),
             ),
           ),
@@ -163,7 +243,7 @@ class _SyncCenterScreenState extends ConsumerState<SyncCenterScreen>
             async: coda,
             vuoto:
                 'Nessuna operazione in coda (esiti, chiusure, cambi di stato).',
-            builder: (op) => _CodaRow(op: op),
+            builder: (op) => _CodaRow(op: op, onElimina: () => _elimina(op)),
           ),
         ],
       ),
@@ -206,6 +286,9 @@ class _SyncRow extends StatelessWidget {
   final bool bloccato;
   final VoidCallback onCruscotto;
 
+  /// Creato "da assegnare": il pulsante chiede a chi darlo, poi sincronizza.
+  final bool daAssegnare;
+
   const _SyncRow({
     required this.titolo,
     required this.codice,
@@ -214,6 +297,7 @@ class _SyncRow extends StatelessWidget {
     required this.busy,
     required this.bloccato,
     required this.onCruscotto,
+    this.daAssegnare = false,
   });
 
   @override
@@ -277,8 +361,12 @@ class _SyncRow extends StatelessWidget {
             width: double.infinity,
             child: FilledButton.icon(
               onPressed: bloccato ? null : onCruscotto,
-              icon: const Icon(Icons.sync_rounded, size: 16),
-              label: const Text('Sincronizza'),
+              icon: Icon(
+                  daAssegnare
+                      ? Icons.assignment_ind_outlined
+                      : Icons.sync_rounded,
+                  size: 16),
+              label: Text(daAssegnare ? 'Assegna e sincronizza' : 'Sincronizza'),
               style: FilledButton.styleFrom(
                 backgroundColor: AppColors.primary,
                 foregroundColor: Colors.white,
@@ -288,13 +376,15 @@ class _SyncRow extends StatelessWidget {
             ),
           ),
           const SizedBox(height: 6),
-          const Row(children: [
-            Icon(Icons.info_outline_rounded, size: 12, color: AppColors.textHint),
-            SizedBox(width: 5),
+          Row(children: [
+            const Icon(Icons.info_outline_rounded, size: 12, color: AppColors.textHint),
+            const SizedBox(width: 5),
             Expanded(
               child: Text(
-                'Invio tramite il Cruscotto.',
-                style: TextStyle(fontSize: 10.5, color: AppColors.textHint),
+                daAssegnare
+                    ? 'Da assegnare: non parte finché non scegli a chi darlo.'
+                    : 'Invio tramite il Cruscotto.',
+                style: const TextStyle(fontSize: 10.5, color: AppColors.textHint),
               ),
             ),
           ]),
@@ -305,10 +395,12 @@ class _SyncRow extends StatelessWidget {
 }
 
 /// Riga di un'operazione offline in coda (esito, chiusura, cambio di stato).
-/// Sola lettura: parte da sola al ritorno della rete.
+/// Parte da sola al ritorno della rete; se il server l'ha rifiutata non
+/// partirà mai, e si toglie a mano.
 class _CodaRow extends StatelessWidget {
   final SyncOperation op;
-  const _CodaRow({required this.op});
+  final VoidCallback onElimina;
+  const _CodaRow({required this.op, required this.onElimina});
 
   @override
   Widget build(BuildContext context) {
@@ -354,6 +446,13 @@ class _CodaRow extends StatelessWidget {
             ],
           ),
         ),
+        if (op.status == SyncStatus.failed)
+          IconButton(
+            tooltip: 'Elimina dalla coda',
+            icon: const Icon(Icons.delete_outline_rounded,
+                size: 20, color: AppColors.accentRed),
+            onPressed: onElimina,
+          ),
       ]),
     );
   }

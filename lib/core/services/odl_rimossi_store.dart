@@ -41,6 +41,14 @@ class OdlRimossiStore {
     _box = null;
   }
 
+  /// «Cancella cache»: dimentica tutto quanto salvato (memoria e disco).
+  static Future<void> svuota() async {
+    _mem.clear();
+    try {
+      await _box?.clear();
+    } catch (_) {/* resta svuotato in memoria */}
+  }
+
   static bool contiene(String codice) => _mem.containsKey(chiave(codice));
 
   static Future<void> rimuovi(String codice) async {

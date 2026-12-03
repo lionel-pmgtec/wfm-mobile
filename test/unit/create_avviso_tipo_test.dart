@@ -38,7 +38,7 @@ void main() {
   }
 
   Future<void> scegliTipo(WidgetTester t, String code) async {
-    await t.tap(find.byType(MatchCodeField<String>));
+    await t.tap(find.byType(MatchCodeField<String>).first);
     await t.pumpAndSettle();
     await t.tap(find.text(code));
     await t.pumpAndSettle();

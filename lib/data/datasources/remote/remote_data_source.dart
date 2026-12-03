@@ -37,6 +37,9 @@ abstract interface class WfmRemoteDataSource {
   Future<WorkOrder> generateWorkOrderFromAvviso(String numero);
   Future<void> deleteAvviso(String numero);
 
+  /// Passa l'avviso a un collega (`POST /notifications/:id/reassign`).
+  Future<void> reassignAvviso(String numero, String technicianCid);
+
   // Esito (M5)
   Future<String> submitEsito(Esito esito);
 

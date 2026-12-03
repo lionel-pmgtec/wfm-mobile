@@ -81,8 +81,8 @@ enum EsitoResult {
 
   String get label => switch (this) {
         EsitoResult.success => 'Riuscito',
-        EsitoResult.rinviato => 'Rinviato',
-        EsitoResult.impossibile => 'Impossibile',
+        EsitoResult.rinviato => 'Sospeso',
+        EsitoResult.impossibile => 'Non eseguito',
       };
 
   String get sapCode => switch (this) {

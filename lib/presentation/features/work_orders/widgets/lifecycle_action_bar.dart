@@ -10,6 +10,7 @@ import '../../../../core/theme/app_theme.dart';
 import '../../../../core/widgets/widgets.dart';
 import '../../../../domain/entities/entities.dart';
 import '../../../providers/anagrafica_provider.dart';
+import '../../../providers/assegnazione_differita_provider.dart';
 import '../../../providers/work_orders_provider.dart';
 
 class LifecycleActionBar extends ConsumerWidget {
@@ -20,6 +21,29 @@ class LifecycleActionBar extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     if (order.isClosed) {
       return _closedBanner();
+    }
+
+    // Creato "da assegnare": non è di nessuno, quindi non si avvia né si chiude.
+    if (ref.watch(daAssegnareProvider).contains(order.externalCode)) {
+      return SafeArea(
+        top: false,
+        child: Container(
+          width: double.infinity,
+          color: AppColors.accentOrange.withValues(alpha: 0.12),
+          padding: const EdgeInsets.all(14),
+          child: const Row(children: [
+            Icon(Icons.schedule_rounded, color: AppColors.accentOrange),
+            SizedBox(width: 10),
+            Expanded(
+              child: Text(
+                'Da assegnare: scegli a chi darlo (icona accanto a «CID '
+                'Assegnato») o da «Da sincronizzare». Poi si potrà avviare.',
+                style: TextStyle(fontSize: 13, color: AppColors.textPrimary),
+              ),
+            ),
+          ]),
+        ),
+      );
     }
 
     final buttons = <Widget>[];

@@ -44,7 +44,24 @@ class AvvisiRimossiStore {
     _box = null;
   }
 
+  /// «Cancella cache»: dimentica tutto quanto salvato (memoria e disco).
+  static Future<void> svuota() async {
+    _mem.clear();
+    try {
+      await _box?.clear();
+    } catch (_) {/* resta svuotato in memoria */}
+  }
+
   static bool contiene(String numero) => _mem.containsKey(chiave(numero));
+
+  /// L'avviso torna sul tablet (es. è arrivato un nuovo OdL che lo richiama).
+  static Future<void> ripristina(String numero) async {
+    final k = chiave(numero);
+    if (_mem.remove(k) == null) return;
+    try {
+      await _box?.delete(k);
+    } catch (_) {/* resta ripristinato in memoria */}
+  }
 
   static Future<void> rimuovi(String numero) async {
     final k = chiave(numero);

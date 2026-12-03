@@ -142,6 +142,9 @@ class OdlExtensionNotifier extends StateNotifier<OdlExtension> {
       ));
 
   // ── Firme ───────────────────────────────────────────────────────────────
+  Future<void> setDocumentoLavoro(DocumentoAvvenutoLavoro d) =>
+      _persist(state.copyWith(documentoLavoro: d));
+
   Future<void> setFirmaCliente(FirmaCliente f) =>
       _persist(state.copyWith(firmaCliente: f));
   Future<void> clearFirmaCliente() =>

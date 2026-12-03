@@ -11,6 +11,7 @@ import '../../../core/router/app_routes.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../core/widgets/widgets.dart';
 import '../../providers/auth_provider.dart';
+import '../../widgets/app_logo.dart';
 
 class LoginScreen extends ConsumerStatefulWidget {
   const LoginScreen({super.key});
@@ -97,7 +98,7 @@ class _LoginScreenState extends ConsumerState<LoginScreen>
                         mainAxisAlignment: MainAxisAlignment.center,
                         crossAxisAlignment: CrossAxisAlignment.stretch,
                         children: [
-                          _buildVivaServiziLogo(),
+                          _buildLogo(),
                           const SizedBox(height: 8),
                           _buildBrandingPanel(),
                           const SizedBox(height: 28),
@@ -116,8 +117,8 @@ class _LoginScreenState extends ConsumerState<LoginScreen>
     );
   }
 
-  // ── Logo VIVA SERVIZI (immagine ufficiale) ────────────────────────────────
-  Widget _buildVivaServiziLogo() {
+  // ── Logo W4U (card bianca su alone azzurro) ───────────────────────────────
+  Widget _buildLogo() {
     return SizedBox(
 
       height: 190,
@@ -141,11 +142,7 @@ class _LoginScreenState extends ConsumerState<LoginScreen>
               ),
             ),
           ),
-          Image.asset(
-            'assets/images/logo.png',
-            height: 190,
-            fit: BoxFit.contain,
-          ),
+          const AppLogoCard(width: 300),
         ],
       ),
     );

@@ -3,7 +3,7 @@
 
 //
 // Layout:
-//   • Banda "VIVA SERVIZI" a tutta larghezza
+//   • Intestazione con logo W4U
 //   • Griglia di celle bordate con micro-etichette (emittente, cliente,
 //     intervento) — come un modulo ufficiale
 //   • Tabella materiali bordata (N., Codice, Descrizione, UM, Q.tà)
@@ -35,18 +35,13 @@ class PreventivoPdfService {
 
   static const double _side = 28;
 
-  static const String _emittenteRagione = 'Viva Servizi S.p.A.';
-  static const String _emittenteIndirizzo = 'Via del Commercio 29 - 60127 Ancona (AN)';
-  static const String _emittentePiva = 'P.IVA 02191510420';
-  static const String _emittenteContatti =  'Numero Verde 800 216 172 - info@vivaservizi.it';
-
-  // Logo Viva Servizi (assets/images/logo.png) caricato una sola volta.
+  // Logo W4U (assets/images/logo_w4u.png) caricato una sola volta.
   pw.MemoryImage? _logo;
 
   Future<pw.MemoryImage?> _loadLogo() async {
     if (_logo != null) return _logo;
     try {
-      final data = await rootBundle.load('assets/images/logo.png');
+      final data = await rootBundle.load('assets/images/logo_w4u.png');
       _logo = pw.MemoryImage(data.buffer.asUint8List());
     } catch (_) {
       _logo = null;
@@ -93,7 +88,7 @@ class PreventivoPdfService {
 
     final doc = pw.Document(
       title: 'Preventivo $numero',
-      author: tecnicoNome ?? 'Viva Servizi',
+      author: tecnicoNome ?? 'W4U',
     );
 
     final c = avviso.customer;
@@ -198,17 +193,6 @@ class PreventivoPdfService {
             child: pw.Column(
               crossAxisAlignment: pw.CrossAxisAlignment.start,
               children: [
-                pw.Text(_emittenteRagione,
-                    style: pw.TextStyle(
-                        fontSize: 13,
-                        fontWeight: pw.FontWeight.bold,
-                        color: _primaryDark)),
-                pw.SizedBox(height: 2),
-                pw.Text(_emittenteIndirizzo,
-                    style: pw.TextStyle(fontSize: 8, color: _muted)),
-                pw.Text('$_emittentePiva  ·  $_emittenteContatti',
-                    style: pw.TextStyle(fontSize: 8, color: _muted)),
-                pw.SizedBox(height: 4),
                 pw.Text('PREVENTIVO',
                     style: pw.TextStyle(
                         fontSize: 13,
@@ -236,14 +220,14 @@ class PreventivoPdfService {
                           borderRadius: pw.BorderRadius.circular(8),
                         ),
                         alignment: pw.Alignment.center,
-                        child: pw.Text('VS',
+                        child: pw.Text('W4U',
                             style: pw.TextStyle(
                                 color: _white,
                                 fontWeight: pw.FontWeight.bold,
-                                fontSize: 18)),
+                                fontSize: 13)),
                       ),
                       pw.SizedBox(height: 4),
-                      pw.Text('VIVA SERVIZI',
+                      pw.Text('WFM FOR UTILITIES',
                           style: pw.TextStyle(
                               fontSize: 9,
                               fontWeight: pw.FontWeight.bold,
@@ -342,7 +326,7 @@ class PreventivoPdfService {
         mainAxisAlignment: pw.MainAxisAlignment.spaceBetween,
         children: [
           pw.Text(
-              'Viva Servizi S.p.A. - generato il ${_fmtDateTime(DateTime.now())}'
+              'Generato il ${_fmtDateTime(DateTime.now())}'
               '${tecnico != null ? "  ·  $tecnico" : ""}',
               style: pw.TextStyle(fontSize: 7, color: _muted)),
           pw.Text('Pag. ${ctx.pageNumber}/${ctx.pagesCount}',

@@ -1,17 +1,20 @@
 // PAGINA 4 — Dettaglio OdL con 5 schede e barra azioni ciclo di vita.
 
 import 'dart:io';
+import 'dart:typed_data';
 
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:image_picker/image_picker.dart';
+import 'package:printing/printing.dart';
 
 import '../../../core/config/capabilities.dart';
 import '../../../core/constants/app_constants.dart';
 import '../../../core/error/failures.dart';
 import '../../../core/router/app_routes.dart';
+import '../../../core/services/allegato_file_service.dart';
 import '../../../core/services/geolocation_service.dart';
 import '../../../core/services/image_compression_service.dart';
 import '../../../core/theme/app_theme.dart';
@@ -19,6 +22,8 @@ import '../../../core/utils/formatters.dart';
 import '../../../core/utils/note_ordine.dart';
 import '../../../core/widgets/widgets.dart';
 import '../../../domain/entities/entities.dart';
+import '../../providers/assegnazione_differita_provider.dart';
+import '../../providers/avvisi_provider.dart';
 import '../../providers/attachments_provider.dart';
 import '../../providers/capabilities_provider.dart';
 import '../../providers/creation_provider.dart';
@@ -249,7 +254,7 @@ class _DettaglioTab extends ConsumerWidget {
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             const Text(
-              'Annotazione del tecnico su questo intervento. Non modifica la descrizione SAP.',
+              'Annotazione del tecnico su questo intervento.',
               style: TextStyle(fontSize: 12.5, color: AppColors.textSecondary),
             ),
             const SizedBox(height: 12),
@@ -404,14 +409,14 @@ class _DettaglioTab extends ConsumerWidget {
               label: 'Creato Da',
               value: order.creatoDa ?? '',
               hideIfEmpty: true),
-          FieldRow(
-              label: 'Avviso Origine',
-              value:
-                  order.avvisoOrigine ?? order.notificationNumberSap ?? '',
-              hideIfEmpty: true),
+          _AvvisoOrigineRow(
+              numero:
+                  order.avvisoOrigine ?? order.notificationNumberSap ?? ''),
           FieldRow(
               label: 'CID Assegnato',
-              value: order.cidAssegnato ?? '',
+              value: ref.watch(daAssegnareProvider).contains(order.externalCode)
+                  ? 'Da assegnare'
+                  : (order.cidAssegnato ?? ''),
               hideIfEmpty: true,
               unavailable: !caps.has(Cap.odlRisorse),
               unavailableReason: reason,
@@ -584,17 +589,6 @@ class _DettaglioTab extends ConsumerWidget {
           ),
         ),
         const SizedBox(height: 8),
-        // Fuori dal gate: sede tecnica ed equipment SAP li espone davvero.
-        FormGrid(children: [
-          FieldRow(
-              label: 'Ubicazione Tecnica',
-              value: order.ubicazione,
-              hideIfEmpty: true),
-          FieldRow(
-              label: 'Equipment',
-              value: order.equipment,
-              hideIfEmpty: true),
-        ]),
 
         // ── 4. DATI TECNICI ────────────────────────────────────────
         const SectionHeader(title: 'DATI TECNICI'),
@@ -608,12 +602,6 @@ class _DettaglioTab extends ConsumerWidget {
               value: order.equipment,
               hideIfEmpty: true),
           FieldRow(
-              label: 'Matricola',
-              value: order.matricola ?? order.meter?.matricola ?? '',
-              hideIfEmpty: true,
-              unavailable: !caps.has(Cap.odlContatore),
-              unavailableReason: reason),
-          FieldRow(
               label: 'Ubicazione Tecnica',
               value: order.ubicazione,
               hideIfEmpty: true),
@@ -621,6 +609,14 @@ class _DettaglioTab extends ConsumerWidget {
               label: 'Impianto',
               value: order.impianto,
               hideIfEmpty: true),
+          // Con un contatore la matricola è già nella sezione CONTATORE.
+          if (!order.hasMeter)
+            FieldRow(
+                label: 'Matricola',
+                value: order.matricola ?? '',
+                hideIfEmpty: true,
+                unavailable: !caps.has(Cap.odlContatore),
+                unavailableReason: reason),
         ]),
 
         // ── CONTATORE ───────────────────────────────────────────────
@@ -697,7 +693,9 @@ class _DettaglioTab extends ConsumerWidget {
           child: FormGrid(children: [
             FieldRow(
                 label: 'Tecnico Assegnato',
-                value: order.cidAssegnato ?? '',
+                value: ref.watch(daAssegnareProvider).contains(order.externalCode)
+                    ? 'Da assegnare'
+                    : (order.cidAssegnato ?? ''),
                 hideIfEmpty: true),
             FieldRow(
                 label: 'Squadra',
@@ -1514,6 +1512,34 @@ class _AllegatiTabState extends ConsumerState<_AllegatiTab> {
     }
   }
 
+  // ─── Firma: PNG salvato come allegato FIRMA, spedito come le foto ────────
+
+  Future<void> _acquisisciFirma() async {
+    final path = await context.push<String>(AppRoutes.signature);
+    if (path == null || !mounted) return;
+    try {
+      setState(() => _uploading = true);
+      final file = File(path);
+      await ref.read(attachmentActionsProvider).add(Attachment(
+            id: DateTime.now().millisecondsSinceEpoch.toString(),
+            workOrderCode: _code,
+            type: AttachmentType.firma,
+            filePath: path,
+            fileName: file.uri.pathSegments.last,
+            mimeType: 'image/png',
+            sizeBytes: await file.length(),
+            capturedAt: DateTime.now(),
+            author: '',
+          ));
+      if (mounted) showSapToast(context, 'Firma acquisita');
+    } catch (e) {
+      debugPrint('[allegati] firma: $e');
+      if (mounted) showSapToast(context, 'Errore salvataggio firma', isError: true);
+    } finally {
+      if (mounted) setState(() => _uploading = false);
+    }
+  }
+
   // ─── Selezione file (PDF, documenti) ────────────────────────────────────
 
   Future<void> _pickFile() async {
@@ -1653,8 +1679,62 @@ class _AllegatiTabState extends ConsumerState<_AllegatiTab> {
           ),
         ),
       );
+    } else if (a.mimeType.contains('pdf')) {
+      _apriPdf(a);
     } else {
-      showSapToast(context, 'Apri: ${a.fileName}');
+      // Word, testo…: il tablet non li mostra da sé, si scaricano.
+      _scaricaAllegato(a);
+    }
+  }
+
+  /// PDF a tutto schermo, con stampa/condivisione e il comando «Scarica».
+  Future<void> _apriPdf(Attachment a) async {
+    try {
+      final bytes = await AllegatoFileService.leggi(a);
+      if (!mounted) return;
+      await Navigator.of(context).push(MaterialPageRoute<void>(
+        builder: (_) => Scaffold(
+          appBar: AppBar(
+            title: Text(a.fileName.isEmpty ? 'Documento' : a.fileName),
+            actions: [
+              IconButton(
+                tooltip: 'Scarica',
+                icon: const Icon(Icons.download_rounded),
+                onPressed: () => _scaricaAllegato(a, bytes: bytes),
+              ),
+            ],
+          ),
+          body: PdfPreview(
+            build: (_) async => bytes,
+            canChangeOrientation: false,
+            canChangePageFormat: false,
+            allowSharing: true,
+            allowPrinting: true,
+            pdfFileName: AllegatoFileService.nomeFile(a),
+          ),
+        ),
+      ));
+    } catch (e) {
+      debugPrint('[allegati] apertura: $e');
+      if (mounted) {
+        showSapToast(context, 'Documento non disponibile', isError: true);
+      }
+    }
+  }
+
+  /// Salva l'allegato dove sceglie l'operatore (es. la cartella Download).
+  Future<void> _scaricaAllegato(Attachment a, {Uint8List? bytes}) async {
+    try {
+      final dati = bytes ?? await AllegatoFileService.leggi(a);
+      final percorso = await AllegatoFileService.scarica(a, dati);
+      if (!mounted || percorso == null) return; // annullato
+      showSapToast(context, 'Allegato salvato');
+    } catch (e) {
+      debugPrint('[allegati] scarica: $e');
+      if (mounted) {
+        showSapToast(context, "Impossibile scaricare l'allegato",
+            isError: true);
+      }
     }
   }
 
@@ -1671,6 +1751,11 @@ class _AllegatiTabState extends ConsumerState<_AllegatiTab> {
               leading: const Icon(Icons.visibility_outlined),
               title: const Text('Visualizza'),
               onTap: () { Navigator.pop(context); _openAttachment(a); },
+            ),
+            ListTile(
+              leading: const Icon(Icons.download_rounded),
+              title: const Text('Scarica'),
+              onTap: () { Navigator.pop(context); _scaricaAllegato(a); },
             ),
             ListTile(
               leading: const Icon(Icons.swap_horiz_rounded),
@@ -1777,9 +1862,7 @@ class _AllegatiTabState extends ConsumerState<_AllegatiTab> {
                 const SizedBox(width: 8),
                 Expanded(
                   child: OutlinedButton.icon(
-                    onPressed: _uploading
-                        ? null
-                        : () => context.push(AppRoutes.signature),
+                    onPressed: _uploading ? null : _acquisisciFirma,
                     icon: const Icon(Icons.draw_outlined, size: 18),
                     label: const Text('Firma'),
                   ),
@@ -1910,11 +1993,19 @@ class _AttachmentTile extends StatelessWidget {
                   child: CircularProgressIndicator(strokeWidth: 1.5, color: AppColors.primary),
                 ),
               ),
-            // Icona long-press hint (angolo in basso a destra)
-            const Positioned(
-              bottom: 4,
-              right: 4,
-              child: Icon(Icons.more_vert, size: 12, color: Colors.black38),
+            // Menu dell'allegato (Visualizza / Scarica / Sostituisci / Elimina):
+            // si apre anche da qui, non solo tenendo premuto.
+            Positioned(
+              bottom: 0,
+              right: 0,
+              child: IconButton(
+                tooltip: 'Azioni',
+                onPressed: onLongPress,
+                icon: const Icon(Icons.more_vert, size: 18),
+                color: Colors.black54,
+                padding: EdgeInsets.zero,
+                constraints: const BoxConstraints(minWidth: 36, minHeight: 36),
+              ),
             ),
           ],
         ),
@@ -1923,3 +2014,52 @@ class _AttachmentTile extends StatelessWidget {
   }
 }
 
+
+
+/// «Avviso Origine»: il numero si tocca per aprire l'avviso di riferimento.
+/// Il backend consegna al tablet solo gli avvisi assegnati al tecnico: se
+/// quello di origine non lo è, non c'è modo di leggerlo e lo si dice.
+class _AvvisoOrigineRow extends ConsumerWidget {
+  final String numero;
+  const _AvvisoOrigineRow({required this.numero});
+
+  Future<void> _apri(BuildContext context, WidgetRef ref) async {
+    try {
+      await ref.read(avvisoDetailProvider(numero).future);
+      if (context.mounted) context.push(AppRoutes.avvisoDetailPath(numero));
+    } catch (e) {
+      ref.invalidate(avvisoDetailProvider(numero));
+      if (!context.mounted) return;
+      showDialog<void>(
+        context: context,
+        builder: (_) => AlertDialog(
+          title: Text('Avviso $numero non disponibile'),
+          content: const Text(
+              'Il cruscotto invia al tablet solo gli avvisi assegnati al tuo CID: '
+              "l'avviso di riferimento di questo ordine non lo è (oppure è stato "
+              'eliminato dal tablet). Chiedi al cruscotto di assegnartelo e '
+              'sincronizza: comparirà tra gli avvisi.'),
+          actions: [
+            TextButton(
+                onPressed: () => Navigator.of(context).pop(),
+                child: const Text('OK')),
+          ],
+        ),
+      );
+    }
+  }
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    if (numero.trim().isEmpty) return const SizedBox.shrink();
+    return InkWell(
+      onTap: () => _apri(context, ref),
+      child: FieldRow(
+        label: 'Avviso Origine',
+        value: numero,
+        trailing: const Icon(Icons.open_in_new_rounded,
+            size: 18, color: AppColors.primary),
+      ),
+    );
+  }
+}

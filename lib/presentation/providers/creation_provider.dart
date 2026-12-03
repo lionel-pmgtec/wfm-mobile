@@ -8,8 +8,11 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../core/services/arrival_store.dart';
+import '../../core/services/assegnazione_differita_store.dart';
 import '../../data/local/local_creation_store.dart';
 import '../../domain/entities/entities.dart';
+import 'assegnazione_differita_provider.dart';
+import 'avvisi_provider.dart';
 import 'core_providers.dart';
 import 'sync_provider.dart';
 import 'work_orders_provider.dart';
@@ -59,14 +62,18 @@ class CreationSyncResult {
   /// creati: si riassegnano dal dettaglio).
   final int nonPassati;
   final String? primoNonPassato;
+
+  /// Oggetti lasciati sul tablet perché non ancora assegnati.
+  final int daAssegnare;
   const CreationSyncResult(
       {required this.ok,
       required this.failed,
       this.firstError,
       this.nonPassati = 0,
-      this.primoNonPassato});
+      this.primoNonPassato,
+      this.daAssegnare = 0});
 
-  bool get nothingToDo => ok == 0 && failed == 0;
+  bool get nothingToDo => ok == 0 && failed == 0 && daAssegnare == 0;
 }
 
 /// Esito dell'invio di un singolo oggetto.
@@ -105,20 +112,48 @@ class CreationController {
 
   Future<void> removeWorkOrder(String code) async {
     await _store.removeWorkOrder(code);
+    await ref.read(daAssegnareProvider.notifier).dimentica(code);
     ref.invalidate(createdWorkOrdersProvider);
   }
 
   Future<void> removeAvviso(String numero) async {
     await _store.removeAvviso(numero);
+    await ref.read(daAssegnareProvider.notifier).dimentica(numero);
     ref.invalidate(createdAvvisiProvider);
+  }
+
+  /// Vero se l'oggetto è stato creato "da assegnare più tardi".
+  bool eDaAssegnare(String id) => ref.read(daAssegnareProvider).contains(id);
+
+  static const _prima =
+      'Da assegnare: scegli prima a chi assegnarlo (a te o a un collega).';
+
+  /// Assegna un OdL creato "da assegnare" (a sé se [cid] è null, altrimenti a
+  /// un collega) e lo invia.
+  Future<SendResult> assegnaEInviaOdl(WorkOrder order, String? cid) async {
+    await _store.saveWorkOrder(order.copyWith(assegnaA: cid ?? ''));
+    await ref.read(daAssegnareProvider.notifier).assegnato(order.externalCode);
+    ref.invalidate(createdWorkOrdersProvider);
+    final aggiornato = await _store.workOrder(order.externalCode) ?? order;
+    return sendWorkOrder(aggiornato);
+  }
+
+  /// Assegna un avviso creato "da assegnare" e lo invia.
+  Future<SendResult> assegnaEInviaAvviso(
+      NotificationAvviso avviso, String? cid) async {
+    await AssegnazioneDifferitaStore.impostaCollega(avviso.numeroAvviso, cid);
+    await ref.read(daAssegnareProvider.notifier).assegnato(avviso.numeroAvviso);
+    return sendAvviso(avviso);
   }
 
   /// Invia un singolo ordine al Cruscotto, che lo inoltra a SAP.
   /// Se l'invio riesce, l'ordine esce dall'elenco locale.
   Future<SendResult> sendWorkOrder(WorkOrder order) async {
+    if (eDaAssegnare(order.externalCode)) return const SendResult(false, _prima);
     final res = await ref.read(workOrderRepositoryProvider).createWorkOrder(order);
     if (res.isSuccess) {
       await _store.removeWorkOrder(order.externalCode);
+      await ref.read(daAssegnareProvider.notifier).dimentica(order.externalCode);
       ref.invalidate(createdWorkOrdersProvider);
       final collega = order.assegnaA;
       if (collega == null) {
@@ -164,14 +199,46 @@ class CreationController {
 
   /// Invia un singolo avviso al Cruscotto, che lo inoltra a SAP.
   Future<SendResult> sendAvviso(NotificationAvviso avviso) async {
+    if (eDaAssegnare(avviso.numeroAvviso)) {
+      return const SendResult(false, _prima);
+    }
     final res =
         await ref.read(notificationRepositoryProvider).createAvviso(avviso);
     if (res.isSuccess) {
       await _store.removeAvviso(avviso.numeroAvviso);
+      final collega = AssegnazioneDifferitaStore.collegaDi(avviso.numeroAvviso);
+      await ref
+          .read(daAssegnareProvider.notifier)
+          .dimentica(avviso.numeroAvviso);
       ref.invalidate(createdAvvisiProvider);
-      return const SendResult(true, 'Avviso inviato al cruscotto');
+      if (collega == null) {
+        return const SendResult(true, 'Avviso inviato al cruscotto');
+      }
+      final errore = await _passaAvvisoAlCollega(
+          res.valueOrNull?.numeroAvviso ?? avviso.numeroAvviso, collega);
+      return SendResult(
+          true,
+          errore == null
+              ? 'Avviso inviato al cruscotto e passato a $collega'
+              : 'Avviso inviato al cruscotto, ma non passato a $collega: '
+                  '$errore Resta assegnato a te.');
     }
     return SendResult(false, _motivo(res.failureOrNull?.message));
+  }
+
+  /// L'avviso appena accettato è di chi l'ha creato (regola del backend): se
+  /// in creazione è stato scelto un collega, glielo si passa. Ritorna null se
+  /// è andato bene, altrimenti il motivo.
+  Future<String?> _passaAvvisoAlCollega(String numero, String collega) async {
+    final res = await ref
+        .read(notificationRepositoryProvider)
+        .reassign(numero, collega);
+    if (res.isSuccess) {
+      ref.invalidate(avvisiProvider);
+      ref.invalidate(prontoInterventoAvvisiProvider);
+      return null;
+    }
+    return res.failureOrNull?.message ?? 'errore sconosciuto';
   }
 
   /// Ora che l'OdL esiste sul backend, le foto/firme prese quando era ancora
@@ -207,10 +274,19 @@ class CreationController {
     var nonPassati = 0;
     String? primoNonPassato;
 
+    var daAssegnare = 0;
+
     for (final order in await _store.workOrders()) {
+      if (eDaAssegnare(order.externalCode)) {
+        daAssegnare++; // resta sul tablet finché non lo si assegna
+        continue;
+      }
       final res = await woRepo.createWorkOrder(order);
       if (res.isSuccess) {
         await _store.removeWorkOrder(order.externalCode);
+        await ref
+            .read(daAssegnareProvider.notifier)
+            .dimentica(order.externalCode);
         ok++;
         final collega = order.assegnaA;
         if (collega != null) {
@@ -228,10 +304,28 @@ class CreationController {
     }
 
     for (final avviso in await _store.avvisi()) {
+      if (eDaAssegnare(avviso.numeroAvviso)) {
+        daAssegnare++;
+        continue;
+      }
       final res = await avRepo.createAvviso(avviso);
       if (res.isSuccess) {
         await _store.removeAvviso(avviso.numeroAvviso);
+        final collega =
+            AssegnazioneDifferitaStore.collegaDi(avviso.numeroAvviso);
+        await ref
+            .read(daAssegnareProvider.notifier)
+            .dimentica(avviso.numeroAvviso);
         ok++;
+        if (collega != null) {
+          final errore = await _passaAvvisoAlCollega(
+              res.valueOrNull?.numeroAvviso ?? avviso.numeroAvviso, collega);
+          if (errore != null) {
+            nonPassati++;
+            primoNonPassato ??= 'Avviso inviato, ma non passato a $collega: '
+                '$errore Resta assegnato a te.';
+          }
+        }
       } else {
         failed++;
         firstError ??= res.failureOrNull?.message;
@@ -246,7 +340,8 @@ class CreationController {
         failed: failed,
         firstError: firstError,
         nonPassati: nonPassati,
-        primoNonPassato: primoNonPassato);
+        primoNonPassato: primoNonPassato,
+        daAssegnare: daAssegnare);
   }
 }
 

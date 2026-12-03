@@ -18,6 +18,7 @@ import '../../providers/connectivity_provider.dart';
 import '../../providers/creation_provider.dart';
 import '../../providers/realtime_provider.dart';
 import '../../providers/settings_provider.dart';
+import '../../widgets/app_logo.dart';
 import '../../widgets/sync_widgets.dart';
 
 /// Altezza della toolbar ( appBarTheme.toolbarHeight in app_theme.dart).
@@ -132,14 +133,14 @@ class _WfmSidebar extends ConsumerWidget {
       child: Column(
         children: [
           // Header blu della stessa altezza della AppBar (status bar + toolbar),
-          // col logo Viva Servizi (bianco/arancio, pensato per sfondo blu).
+          // con l'emblema W4U (la barra è troppo stretta per il logo completo).
           Container(
             height: topInset + _kToolbarHeight,
             width: double.infinity,
             color: AppColors.primary,
             padding: EdgeInsets.only(top: topInset + 6, bottom: 6, left: 8, right: 8),
             alignment: Alignment.center,
-            child: Image.asset('assets/images/logo.png', fit: BoxFit.contain),
+            child: Image.asset(kAppLogoIconAsset, fit: BoxFit.contain),
           ),
           const SizedBox(height: 10),
           for (var i = 0; i < _destinations.length; i++)

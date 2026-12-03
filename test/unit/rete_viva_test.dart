@@ -1,4 +1,4 @@
-// Rete Viva Servizi disegnata sulla mappa (zona Ancona 60128): condotte,
+// Rete Viva Servizi disegnata sulla mappa (una zona per file): condotte,
 // allacci, contatori, riduttori. Dai contatori e dai riduttori si creano OdL
 // e avvisi con l'indirizzo e la posizione del punto.
 
@@ -9,6 +9,7 @@ import 'package:flutter_map/flutter_map.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
+import 'package:latlong2/latlong.dart';
 import 'package:wfm_mobile/core/config/rete_arcgis_config.dart';
 import 'package:wfm_mobile/core/router/app_routes.dart';
 import 'package:wfm_mobile/core/services/rete_viva_service.dart';
@@ -64,6 +65,75 @@ void main() {
     test('identificativi univoci', () {
       final ids = [for (final c in rete.contatori) c.id];
       expect(ids.toSet().length, ids.length);
+    });
+  });
+
+  group('zona di Agugliano (La Chiusa, Via Molino, Contrada Molino)', () {
+    final zona = ReteViva.daGeoJson(
+        File('${ReteVivaService.cartella}rete_viva_agugliano.geojson')
+            .readAsStringSync());
+
+    test('condotte, contatori con allaccio e riduttori nella zona', () {
+      expect(zona.condotte, isNotEmpty);
+      expect(zona.contatori.length, greaterThan(50));
+      expect(zona.allacci.length, zona.contatori.length);
+      expect(zona.riduttori, isNotEmpty);
+      for (final c in [...zona.contatori, ...zona.riduttori]) {
+        expect(c.lat, inInclusiveRange(43.553, 43.575));
+        expect(c.lng, inInclusiveRange(13.318, 13.352));
+      }
+    });
+
+    test('ogni contatore ha via, CAP e il comune del suo indirizzo', () {
+      final comuni = <String>{};
+      for (final c in zona.contatori) {
+        final i = indirizzoElemento(c)!;
+        expect(i.via, isNotEmpty);
+        expect(i.cap, matches(RegExp(r'^\d{5}$')));
+        expect(i.comune, isNotEmpty);
+        comuni.add(i.comune);
+      }
+      // Ai bordi ci sono i comuni accanto: non tutto è «Agugliano».
+      expect(comuni, contains('Agugliano'));
+      expect(zona.contatori.map((c) => indirizzoElemento(c)!.via),
+          contains('Via Molino'));
+    });
+  });
+
+  group('più zone insieme', () {
+    final ancona =
+        ReteViva.daGeoJson(File(ReteVivaService.asset).readAsStringSync());
+    final agugliano = ReteViva.daGeoJson(
+        File('${ReteVivaService.cartella}rete_viva_agugliano.geojson')
+            .readAsStringSync());
+    final tutte = ReteViva.unione([ancona, agugliano]);
+
+    test('la mappa le disegna tutte, senza identificativi doppi', () {
+      expect(tutte.contatori.length,
+          ancona.contatori.length + agugliano.contatori.length);
+      expect(tutte.condotte.length,
+          ancona.condotte.length + agugliano.condotte.length);
+      final ids = [for (final c in tutte.contatori) c.id];
+      expect(ids.toSet().length, ids.length);
+      final codici = [for (final r in tutte.riduttori) r.attributi['Codice']];
+      expect(codici.toSet().length, codici.length);
+    });
+
+    test('«Avvicinati»: si va sulla zona più vicina a dove si guarda', () {
+      // Guardando Via Molino si resta ad Agugliano, non si salta ad Ancona.
+      final vicinoAgugliano =
+          tutte.contatorePiuVicino(const LatLng(43.566, 13.3376))!;
+      expect(vicinoAgugliano.lng, lessThan(13.36));
+      final vicinoAncona =
+          tutte.contatorePiuVicino(const LatLng(43.600, 13.510))!;
+      expect(vicinoAncona.lng, greaterThan(13.49));
+      expect(ReteViva.vuota.contatorePiuVicino(const LatLng(43.6, 13.5)),
+          isNull);
+    });
+
+    testWidgets("l'app carica tutti i file della cartella", (t) async {
+      final rete = (await t.runAsync(() => ReteVivaService().carica()))!;
+      expect(rete.contatori.length, tutte.contatori.length);
     });
   });
 
@@ -218,7 +288,7 @@ void main() {
       await avvicina(t, 3);
       await t.tap(find.byTooltip('Fondo mappa'));
       await t.pumpAndSettle();
-      await t.tap(find.widgetWithText(SwitchListTile, 'Rete idrica Viva Servizi'));
+      await t.tap(find.widgetWithText(SwitchListTile, 'Rete idrica'));
       await t.pumpAndSettle();
       await t.tapAt(const Offset(500, 100));
       await t.pumpAndSettle();
